@@ -51,7 +51,8 @@ public record EventoDetalleViewModel(
     IReadOnlyList<EventoVehiculoViewModel> Vehiculos,
     IReadOnlyList<EventoCiudadanoViewModel> Ciudadanos,
     IReadOnlyList<EventoEvidenciaViewModel> Evidencias,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    IReadOnlyList<SolicitudAmbulanciaViewModel>? SolicitudesAmbulancia = null);
 
 public record EventoTipoViewModel(int Id, string Nombre, CategoriaEventoEnum Categoria);
 
@@ -69,7 +70,8 @@ public record EventoUnidadViewModel(
     int AgenteId,
     string Agente,
     DateTime? FechaHoraSolicitado = null,
-    DateTime? FechaHoraLlegada = null);
+    DateTime? FechaHoraLlegada = null,
+    DateTime? FechaHoraRetirada = null);
 
 public record EventoCiudadanoViewModel(
     int Id,

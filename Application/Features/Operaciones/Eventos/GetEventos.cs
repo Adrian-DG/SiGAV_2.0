@@ -206,6 +206,7 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
             .Include(e => e.Vehiculos).ThenInclude(v => v.Tipos)
             .Include(e => e.Ciudadanos).ThenInclude(c => c.Tipos)
             .Include(e => e.Evidencias)
+            .Include(e => e.SolicitudesAmbulancia)
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("El evento", request.EventoId);
 
@@ -235,6 +236,13 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
             ? new Dictionary<int, string>()
             : await db.Agentes
                 .Where(a => personalIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.Nombre + " " + a.Apellido, cancellationToken);
+
+        var solicitanteIds = evento.SolicitudesAmbulancia.Select(s => s.AgenteId).Distinct().ToList();
+        var solicitantes = solicitanteIds.Count == 0
+            ? new Dictionary<int, string>()
+            : await db.Agentes
+                .Where(a => solicitanteIds.Contains(a.Id))
                 .ToDictionaryAsync(a => a.Id, a => a.Nombre + " " + a.Apellido, cancellationToken);
 
         return new EventoDetalleViewModel(
@@ -274,7 +282,8 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                     u.AgenteId,
                     u.Agente is { } a ? $"{a.GetRango}, {a.NombreCompleto}, {a.SiglasInstitucion}" : string.Empty,
                     u.SolicitadoUtc,
-                    u.LlegadaUtc))
+                    u.LlegadaUtc,
+                    u.RetiradaUtc))
                 .ToList(),
             evento.Vehiculos
                 .OrderBy(v => v.Id)
@@ -302,6 +311,19 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                 .OrderBy(e => e.Id)
                 .Select(e => new EventoEvidenciaViewModel(e.Id, e.Tipo, e.ContentType, e.TamanoBytes, e.EventoCiudadanoId, e.EventoVehiculoId, e.RegistradaUtc))
                 .ToList(),
-            evento.CreatedAt);
+            evento.CreatedAt,
+            evento.SolicitudesAmbulancia
+                .OrderBy(s => s.SolicitadaUtc)
+                .Select(s => new SolicitudAmbulanciaViewModel(
+                    s.Id,
+                    s.SolicitadaUtc,
+                    s.UnidadId,
+                    evento.Unidades.FirstOrDefault(u => u.UnidadId == s.UnidadId)?.Unidad?.Ficha ?? string.Empty,
+                    s.AgenteId,
+                    solicitantes.GetValueOrDefault(s.AgenteId) ?? string.Empty,
+                    s.CantidadPacientes,
+                    s.Comentario,
+                    s.AtendidaUtc))
+                .ToList());
     }
 }

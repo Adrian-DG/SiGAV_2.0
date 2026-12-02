@@ -12,28 +12,24 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Application.Features.Operaciones.Eventos;
 
-// Apoyo de ambulancia (la unidad alfa de SiGAV 1.0): el call center o la unidad principal piden una
-// ambulancia con sesión abierta en la app. Queda en el evento como apoyo solicitado (con la hora), la
-// ambulancia lo ve en sus eventos asignados y, al llegar, lo confirma (PATCH /eventos/{id}/llegada-apoyo)
-// o registra directamente la atención de sus pacientes (PUT /eventos/{id}/atenciones).
+// Apoyo de ambulancia (la unidad alfa de SiGAV 1.0): la unidad en campo la pide a la central
+// (SolicitudesAmbulancia.cs) y la central designa una o varias ambulancias con sesión abierta en la
+// app. Cada una queda en el evento como apoyo solicitado (con la hora), recibe la notificación, lo ve
+// en sus eventos asignados y, al llegar, lo confirma (PATCH /eventos/{id}/llegada-apoyo) o registra
+// directamente la atención de sus pacientes (PUT /eventos/{id}/atenciones).
 
 /// <summary>
-/// Quién puede pedir apoyo: front desk con eventos.asignar, o la unidad principal desde la app. El evento
-/// debe estar activo y sin completar.
+/// Quién designa la ambulancia: solo la central (front desk con eventos.asignar); la app la pide con
+/// SolicitarAmbulanciaCommand. El evento debe estar activo y sin completar.
 /// </summary>
 internal static class ApoyoAcceso
 {
     public static void AsegurarPuedeSolicitar(Evento evento, ICurrentUserService currentUser)
     {
-        if (EventoAcceso.EsWeb(currentUser))
-        {
-            if (!currentUser.Permisos.Contains(Permisos.EventosAsignar))
-                throw new ForbiddenException("Necesita el permiso para asignar eventos para solicitar una ambulancia.");
-        }
-        else
-        {
-            EventoAcceso.AsegurarPuedeOperar(evento, currentUser);
-        }
+        if (!EventoAcceso.EsWeb(currentUser))
+            throw new ForbiddenException("La central designa la ambulancia: desde la app, solicítela con POST /eventos/{id}/solicitud-ambulancia.");
+        if (!currentUser.Permisos.Contains(Permisos.EventosAsignar))
+            throw new ForbiddenException("Necesita el permiso para asignar eventos para designar una ambulancia.");
 
         if (!evento.IsActive) throw new ConflictException("El evento está anulado.");
         if (evento.Estado == EstadoEventoEnum.Completado)

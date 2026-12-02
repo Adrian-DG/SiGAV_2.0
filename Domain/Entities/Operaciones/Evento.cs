@@ -59,6 +59,7 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     private readonly List<EventoCiudadanoInfo> _ciudadanos = new();
     private readonly List<EventoEvidencia> _evidencias = new();
     private readonly List<EventoTipoEvento> _tipos = new();
+    private readonly List<SolicitudAmbulancia> _solicitudesAmbulancia = new();
 
     /// <summary>
     /// Personas con atención prehospitalaria que <see cref="ReemplazarDatos"/> conservó y que aún no se
@@ -70,6 +71,9 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     public IReadOnlyCollection<EventoVehiculoInfo> Vehiculos => _vehiculos.AsReadOnly();
     public IReadOnlyCollection<EventoCiudadanoInfo> Ciudadanos => _ciudadanos.AsReadOnly();
     public IReadOnlyCollection<EventoEvidencia> Evidencias => _evidencias.AsReadOnly();
+
+    /// <summary>Pedidos de ambulancia de la unidad en campo a la central (ver <see cref="SolicitarAmbulancia"/>).</summary>
+    public IReadOnlyCollection<SolicitudAmbulancia> SolicitudesAmbulancia => _solicitudesAmbulancia.AsReadOnly();
 
     /// <summary>
     /// Tipos atendidos (un evento puede tener varios, como en SiGAV 1.0): una fila por tipo y por quién
@@ -256,7 +260,32 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
         var apoyo = EventoUnidadInfo.CrearApoyo(unidad, agenteId, yaLlego, ahoraUtc);
         _unidades.Add(apoyo);
+
+        // Designar una ambulancia atiende el pedido pendiente de la unidad en campo
+        if (!yaLlego)
+            foreach (var solicitud in _solicitudesAmbulancia.Where(s => s.Pendiente))
+                solicitud.Atender(ahoraUtc);
+
         return apoyo;
+    }
+
+    /// <summary>
+    /// La unidad en campo pide a la central una ambulancia. Requiere las solicitudes cargadas. Solo una
+    /// pendiente a la vez y no con el evento completado.
+    /// </summary>
+    public SolicitudAmbulancia SolicitarAmbulancia(int unidadId, int agenteId, DateTime ahoraUtc, int? cantidadPacientes, string? comentario)
+    {
+        AsegurarActivo();
+        if (Estado == EstadoEventoEnum.Completado)
+            throw new DomainException("El evento ya fue completado: no se puede solicitar una ambulancia.");
+        if (_unidades.All(u => u.UnidadId != unidadId))
+            throw new DomainException("La unidad no participa en este evento.");
+        if (_solicitudesAmbulancia.Any(s => s.Pendiente))
+            throw new DomainException("Ya hay una solicitud de ambulancia pendiente para este evento.");
+
+        var solicitud = SolicitudAmbulancia.Crear(unidadId, agenteId, ahoraUtc, cantidadPacientes, comentario);
+        _solicitudesAmbulancia.Add(solicitud);
+        return solicitud;
     }
 
     /// <summary>El apoyo solicitado llegó al lugar (guarda la hora para medir el tiempo de respuesta).</summary>
@@ -267,6 +296,19 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             ?? throw new DomainException("La unidad no tiene un apoyo solicitado en este evento.");
 
         participacion.ConfirmarLlegada(llegadaUtc);
+    }
+
+    /// <summary>
+    /// La unidad de apoyo (p. ej. la ambulancia) terminó su parte y se retira: queda libre aunque el evento
+    /// siga abierto. Se admite con el evento completado (la ambulancia puede terminar después).
+    /// </summary>
+    public void RetirarApoyo(int unidadId, DateTime ahoraUtc)
+    {
+        AsegurarActivo();
+        var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId)
+            ?? throw new DomainException("La unidad no participa en este evento.");
+
+        participacion.Retirar(ahoraUtc);
     }
 
     /// <summary>

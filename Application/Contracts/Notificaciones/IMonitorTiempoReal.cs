@@ -21,4 +21,10 @@ public static class TiposCambioTiempoReal
 
     /// <summary>Cambió una unidad: posición GPS, sesión, disponibilidad o denominación.</summary>
     public const string Unidades = "unidades";
+
+    /// <summary>
+    /// Una unidad en campo pidió una ambulancia (Ids: el evento). La central lo muestra como aviso para
+    /// designarla; también se publica <see cref="Eventos"/>.
+    /// </summary>
+    public const string SolicitudesAmbulancia = "solicitudes-ambulancia";
 }

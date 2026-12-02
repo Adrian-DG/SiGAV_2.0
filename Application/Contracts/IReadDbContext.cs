@@ -46,6 +46,7 @@ public interface IReadDbContext
     IQueryable<EventoUnidadInfo> EventoUnidades { get; }
     IQueryable<EventoCiudadanoInfo> EventoCiudadanos { get; }
     IQueryable<EventoVehiculoInfo> EventoVehiculos { get; }
+    IQueryable<SolicitudAmbulancia> SolicitudesAmbulancia { get; }
 
     // Calidad
     IQueryable<Encuesta> Encuestas { get; }

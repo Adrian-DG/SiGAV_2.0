@@ -39,6 +39,12 @@ public class EventoUnidadInfo
     /// </summary>
     public DateTime? LlegadaUtc { get; private set; }
 
+    /// <summary>
+    /// Cuándo la unidad de apoyo terminó su parte y se retiró (p. ej. la ambulancia trasladó al paciente):
+    /// queda libre para otros eventos aunque el evento siga abierto. Nunca en la principal.
+    /// </summary>
+    public DateTime? RetiradaUtc { get; private set; }
+
     // Requerido por EF Core
     private EventoUnidadInfo() { }
 
@@ -82,6 +88,17 @@ public class EventoUnidadInfo
         Rol = RolUnidadEventoEnum.Apoyo;
         // Relojes desfasados: la llegada nunca queda antes de la solicitud
         LlegadaUtc = SolicitadoUtc is { } solicitado && llegadaUtc < solicitado ? solicitado : llegadaUtc;
+    }
+
+    /// <summary>El apoyo terminó su parte en el evento. Repetirlo no cambia la hora.</summary>
+    internal void Retirar(DateTime ahoraUtc)
+    {
+        if (Rol == RolUnidadEventoEnum.Principal)
+            throw new DomainException("La unidad principal no se retira: completa el evento.");
+        if (RetiradaUtc is not null) return;
+
+        var desde = LlegadaUtc ?? SolicitadoUtc;
+        RetiradaUtc = desde is { } d && ahoraUtc < d ? d : ahoraUtc;
     }
 
     internal void CambiarAgente(int agenteId)

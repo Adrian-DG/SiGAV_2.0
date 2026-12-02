@@ -99,7 +99,7 @@ internal static class DisponibilidadUnidades
 
         var unidadIds = filas.Select(f => f.UnidadId).ToList();
         var ocupaciones = await db.EventoUnidades
-            .Where(u => unidadIds.Contains(u.UnidadId) && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado)
+            .Where(u => unidadIds.Contains(u.UnidadId) && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado && u.RetiradaUtc == null)
             .Select(u => new { u.UnidadId, u.AgenteId, u.EventoId })
             .ToListAsync(cancellationToken);
         var porUnidad = ocupaciones.ToLookup(o => o.UnidadId);

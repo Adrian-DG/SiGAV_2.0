@@ -22,6 +22,7 @@ public class MonitoreoHub : Hub
     {
         [TiposCambioTiempoReal.Eventos] = [Permisos.EventosVer, Permisos.EventosAsignar, Permisos.CalidadEvaluar],
         [TiposCambioTiempoReal.Unidades] = [Permisos.UnidadesVer, Permisos.EventosAsignar, Permisos.UnidadesNotificar],
+        [TiposCambioTiempoReal.SolicitudesAmbulancia] = [Permisos.EventosAsignar],
     };
 
     public static string Grupo(string tipo) => $"monitoreo-{tipo}";

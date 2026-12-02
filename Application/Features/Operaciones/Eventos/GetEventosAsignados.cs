@@ -8,7 +8,8 @@ namespace Application.Features.Operaciones.Eventos;
 
 /// <summary>
 /// Evento sin completar de la unidad de la sesión (los que asigna el call center). <see cref="AgenteId"/>:
-/// el agente de la unidad que lo atiende (el de la sesión o su componente).
+/// el agente de la unidad que lo atiende (el de la sesión o su componente). Para un apoyo:
+/// <see cref="FechaHoraSolicitadoApoyo"/> y <see cref="FechaHoraLlegadaApoyo"/> (null = aún no llega).
 /// </summary>
 public record EventoAsignadoViewModel(
     int Id,
@@ -25,21 +26,30 @@ public record EventoAsignadoViewModel(
     DateTime FechaHoraReporte,
     DateTime? FechaHoraLlegada,
     RolUnidadEventoEnum Rol,
-    int AgenteId);
+    int AgenteId,
+    DateTime? FechaHoraSolicitadoApoyo = null,
+    DateTime? FechaHoraLlegadaApoyo = null);
 
-// Query (app): eventos pendientes o en curso de la unidad de la sesión, más antiguos primero.
+// Query (app): eventos pendientes o en curso de la unidad de la sesión, más antiguos primero. Un apoyo
+// solicitado (la ambulancia) lo sigue viendo hasta retirarse, aunque la principal ya lo haya completado
+// (como máximo VentanaApoyoTrasCompletar): aún debe registrar la atención.
 public record GetEventosAsignadosQuery : IRequest<IReadOnlyList<EventoAsignadoViewModel>>;
 
-public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserService currentUser)
+public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserService currentUser, TimeProvider timeProvider)
     : IRequestHandler<GetEventosAsignadosQuery, IReadOnlyList<EventoAsignadoViewModel>>
 {
+    public static readonly TimeSpan VentanaApoyoTrasCompletar = TimeSpan.FromHours(12);
+
     public async Task<IReadOnlyList<EventoAsignadoViewModel>> Handle(GetEventosAsignadosQuery request, CancellationToken cancellationToken)
     {
         var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)
             ?? throw new ForbiddenException("Solo una unidad de la app tiene eventos asignados.");
 
+        var desdeCompletado = timeProvider.GetUtcNow().UtcDateTime - VentanaApoyoTrasCompletar;
         var filas = await db.EventoUnidades
-            .Where(u => u.UnidadId == unidadId && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado)
+            .Where(u => u.UnidadId == unidadId && u.Evento!.IsActive && u.RetiradaUtc == null)
+            .Where(u => u.Evento!.Estado != EstadoEventoEnum.Completado
+                || (u.SolicitadoUtc != null && u.Evento.FechaHoraCompletadoUtc >= desdeCompletado))
             .OrderBy(u => u.Evento!.FechaHoraReporteUtc)
             .Select(u => new
             {
@@ -57,6 +67,8 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                 u.Evento.FechaHoraLlegadaUtc,
                 u.Rol,
                 u.AgenteId,
+                u.SolicitadoUtc,
+                u.LlegadaUtc,
             })
             .ToListAsync(cancellationToken);
 
@@ -66,7 +78,7 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                 f.Tipos.Select(t => t.Nombre).Distinct().OrderBy(n => n).ToList(),
                 f.Tipos.Select(t => t.Categoria).Distinct().Order().ToList(),
                 f.Latitud, f.Longitud, f.Direccion, f.Municipio, f.Tramo, f.Comentario,
-                f.FechaHoraReporteUtc, f.FechaHoraLlegadaUtc, f.Rol, f.AgenteId))
+                f.FechaHoraReporteUtc, f.FechaHoraLlegadaUtc, f.Rol, f.AgenteId, f.SolicitadoUtc, f.LlegadaUtc))
             .ToList();
     }
 }

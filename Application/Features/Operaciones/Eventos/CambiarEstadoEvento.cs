@@ -60,6 +60,35 @@ public class ConfirmarLlegadaApoyoCommandHandler(
     }
 }
 
+// Command (app): la unidad de apoyo terminó su parte (p. ej. la ambulancia trasladó al paciente) y queda
+// libre. Se admite con el evento completado: la ambulancia puede terminar después que la principal.
+public record RetirarApoyoCommand(int EventoId) : IRequest;
+
+public class RetirarApoyoCommandHandler(
+    IEventoRepository eventos,
+    ICurrentUserService currentUser,
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<RetirarApoyoCommand, Unit>
+{
+    public async Task<Unit> Handle(RetirarApoyoCommand request, CancellationToken cancellationToken)
+    {
+        var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)
+            ?? throw new ForbiddenException("Solo la unidad de apoyo se retira desde la app.");
+
+        var evento = await eventos.GetByIdAsync(request.EventoId, cancellationToken)
+            ?? throw new NotFoundException("El evento", request.EventoId);
+        EventoAcceso.AsegurarParticipa(evento, currentUser);
+        if (!evento.IsActive) throw new ConflictException("El evento está anulado.");
+        if (evento.Unidades.Any(u => u.UnidadId == unidadId && u.Rol == RolUnidadEventoEnum.Principal))
+            throw new ConflictException("La unidad principal no se retira: complete el evento.");
+
+        evento.RetirarApoyo(unidadId, timeProvider.GetUtcNow().UtcDateTime);
+
+        await uow.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
 // Command: cierre del evento. Sin fecha se usa la hora actual.
 public record CompletarEventoCommand(int EventoId, int TipoCierreId, DateTime? FechaHoraCompletadoUtc = null) : IRequest;
 

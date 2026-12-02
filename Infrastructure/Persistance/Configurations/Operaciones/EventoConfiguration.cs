@@ -53,6 +53,12 @@ internal sealed class EventoConfiguration : IEntityTypeConfiguration<Evento>
             .HasForeignKey(ev => ev.EventoId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        // Pedidos de ambulancia a la central: parte del agregado
+        builder.HasMany(e => e.SolicitudesAmbulancia)
+            .WithOne()
+            .HasForeignKey(s => s.EventoId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         builder.Ignore(e => e.UnidadPrincipal);
         builder.Ignore(e => e.TipoEventoIds);
     }
