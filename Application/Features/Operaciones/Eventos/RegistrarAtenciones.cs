@@ -68,7 +68,8 @@ public class RegistrarAtencionesCommandHandler(
     IEventoRepository eventos,
     IHistoricoRepository historico,
     ICurrentUserService currentUser,
-    IUnitOfWork uow) : IRequestHandler<RegistrarAtencionesCommand, RegistrarAtencionesResult>
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<RegistrarAtencionesCommand, RegistrarAtencionesResult>
 {
     public async Task<RegistrarAtencionesResult> Handle(RegistrarAtencionesCommand request, CancellationToken cancellationToken)
     {
@@ -84,7 +85,7 @@ public class RegistrarAtencionesCommandHandler(
         // Atender al paciente implica que el apoyo solicitado ya llegó
         var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)!.Value;
         if (evento.Unidades.Any(u => u.UnidadId == unidadId && u.Rol == RolUnidadEventoEnum.ApoyoSolicitado))
-            evento.ConfirmarLlegadaApoyo(unidadId);
+            evento.ConfirmarLlegadaApoyo(unidadId, timeProvider.GetUtcNow().UtcDateTime);
 
         var personas = new List<EventoCiudadanoInfo>();
         foreach (var p in request.Pacientes)

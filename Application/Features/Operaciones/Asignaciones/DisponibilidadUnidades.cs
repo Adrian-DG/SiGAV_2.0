@@ -24,6 +24,8 @@ public record AgenteDisponibilidadViewModel(
 /// sesión o su componente) no atiende ningún evento. <see cref="ConectadaNotificaciones"/>: tiene la
 /// app abierta y conectada al hub, así que recibirá la notificación al momento.
 /// <see cref="EventosActivos"/>: eventos de la unidad sin completar (pendientes o en curso).
+/// <see cref="EsAmbulancia"/>: el nivel de su denominación es de ambulancia (p. ej. la unidad alfa);
+/// <see cref="TramoId"/>: el tramo de su denominación.
 /// </summary>
 public record UnidadDisponibilidadViewModel(
     int UnidadId,
@@ -37,7 +39,9 @@ public record UnidadDisponibilidadViewModel(
     DateTime FechaHoraRecibidaUtc,
     bool Disponible,
     int EventosActivos,
-    IReadOnlyList<AgenteDisponibilidadViewModel> Agentes);
+    IReadOnlyList<AgenteDisponibilidadViewModel> Agentes,
+    bool EsAmbulancia = false,
+    int? TramoId = null);
 
 /// <summary>
 /// Qué unidades pueden recibir un evento del call center. Una unidad con sesión abierta en la app
@@ -68,6 +72,8 @@ internal static class DisponibilidadUnidades
                 p.Unidad.Ficha,
                 Denominacion = p.Unidad.Denominacion != null ? p.Unidad.Denominacion.Nombre : null,
                 Tramo = p.Unidad.Denominacion != null ? p.Unidad.Denominacion.Tramo!.Nombre : null,
+                TramoId = p.Unidad.Denominacion != null ? (int?)p.Unidad.Denominacion.TramoId : null,
+                EsAmbulancia = p.Unidad.Denominacion != null && p.Unidad.Denominacion.Nivel!.EsAmbulancia,
                 p.AgenteId,
                 p.Agente.Nombre,
                 p.Agente.Apellido,
@@ -124,7 +130,9 @@ internal static class DisponibilidadUnidades
                     f.Latitud, f.Longitud, f.FechaHoraRecibidaUtc,
                     agentes.Any(a => a.Disponible),
                     eventos.Select(e => e.EventoId).Distinct().Count(),
-                    agentes);
+                    agentes,
+                    f.EsAmbulancia,
+                    f.TramoId);
             })
             .OrderByDescending(u => u.Disponible)
             .ThenBy(u => u.Estado)

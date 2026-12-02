@@ -79,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<IUnidadPosicionRepository, UnidadPosicionRepository>();
         services.AddScoped<IDenominacionRepository, DenominacionRepository>();
         services.AddScoped<IZonaRepository, ZonaRepository>();
+        services.AddScoped<IHospitalRepository, HospitalRepository>();
         services.AddScoped<IAgenteRepository, AgenteRepository>();
         services.AddScoped<IEventoRepository, EventoRepository>();
         services.AddScoped<IHistoricoRepository, HistoricoRepository>();

@@ -23,6 +23,8 @@ public record WebUserIdentity(
 /// <summary>
 /// Agente que opera una unidad desde la app móvil. Solo lleva identificadores estables:
 /// denominación y tramo cambian con las reasignaciones y se consultan en el servidor.
+/// <see cref="AreaOperativa"/> (AreaOperativaEnum) y <see cref="AccesoTotal"/> le indican a la app qué
+/// formularios mostrar (p. ej. el clínico de la atención prehospitalaria: área 6 o acceso total).
 /// </summary>
 public record MovilUserIdentity(
     int AgenteId,
@@ -32,7 +34,9 @@ public record MovilUserIdentity(
     string NombreCompleto,
     int UnidadId,
     string Ficha,
-    ComponenteIdentity? Componente = null);
+    ComponenteIdentity? Componente = null,
+    int AreaOperativa = 0,
+    bool AccesoTotal = false);
 
 /// <summary>
 /// Segundo agente que opera la unidad junto al que inició sesión. Permite que uno se quede en un
@@ -43,4 +47,5 @@ public record ComponenteIdentity(
     string Identificacion,
     string Institucion,
     string Rango,
-    string NombreCompleto);
+    string NombreCompleto,
+    int AreaOperativa = 0);

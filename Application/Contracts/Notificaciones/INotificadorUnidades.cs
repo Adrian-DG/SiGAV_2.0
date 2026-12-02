@@ -43,6 +43,12 @@ public static class TiposNotificacion
     /// <summary>El call center asignó un evento a la unidad: queda pendiente en la app.</summary>
     public const string EventoAsignado = "evento-asignado";
 
+    /// <summary>
+    /// Se pidió a la ambulancia como apoyo de un evento: lo ve en sus eventos asignados con el rol
+    /// Apoyo solicitado y confirma su llegada desde la app.
+    /// </summary>
+    public const string ApoyoSolicitado = "apoyo-solicitado";
+
     /// <summary>Un evento asignado a la unidad se anuló antes de completarse.</summary>
     public const string EventoAnulado = "evento-anulado";
 }

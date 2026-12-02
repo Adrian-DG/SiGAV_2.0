@@ -39,7 +39,8 @@ public record ConfirmarLlegadaApoyoCommand(int EventoId) : IRequest;
 public class ConfirmarLlegadaApoyoCommandHandler(
     IEventoRepository eventos,
     ICurrentUserService currentUser,
-    IUnitOfWork uow) : IRequestHandler<ConfirmarLlegadaApoyoCommand, Unit>
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<ConfirmarLlegadaApoyoCommand, Unit>
 {
     public async Task<Unit> Handle(ConfirmarLlegadaApoyoCommand request, CancellationToken cancellationToken)
     {
@@ -52,7 +53,7 @@ public class ConfirmarLlegadaApoyoCommandHandler(
         if (evento.Estado == EstadoEventoEnum.Completado)
             throw new ConflictException("El evento ya fue completado.");
 
-        evento.ConfirmarLlegadaApoyo(unidadId);
+        evento.ConfirmarLlegadaApoyo(unidadId, timeProvider.GetUtcNow().UtcDateTime);
 
         await uow.SaveChangesAsync(cancellationToken);
         return Unit.Value;

@@ -272,7 +272,9 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                     u.NivelDenominacion?.Nombre ?? string.Empty,
                     u.Rol,
                     u.AgenteId,
-                    u.Agente is { } a ? $"{a.GetRango}, {a.NombreCompleto}, {a.SiglasInstitucion}" : string.Empty))
+                    u.Agente is { } a ? $"{a.GetRango}, {a.NombreCompleto}, {a.SiglasInstitucion}" : string.Empty,
+                    u.SolicitadoUtc,
+                    u.LlegadaUtc))
                 .ToList(),
             evento.Vehiculos
                 .OrderBy(v => v.Id)

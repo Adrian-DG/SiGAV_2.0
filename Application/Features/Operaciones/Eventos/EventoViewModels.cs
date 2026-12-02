@@ -55,6 +55,10 @@ public record EventoDetalleViewModel(
 
 public record EventoTipoViewModel(int Id, string Nombre, CategoriaEventoEnum Categoria);
 
+/// <summary>
+/// FechaHoraSolicitado: cuándo se pidió el apoyo (solo apoyos solicitados, p. ej. una ambulancia);
+/// FechaHoraLlegada: cuándo llegó el apoyo (la llegada de la principal es la del evento).
+/// </summary>
 public record EventoUnidadViewModel(
     int UnidadId,
     string Ficha,
@@ -63,7 +67,9 @@ public record EventoUnidadViewModel(
     string NivelDenominacion,
     RolUnidadEventoEnum Rol,
     int AgenteId,
-    string Agente);
+    string Agente,
+    DateTime? FechaHoraSolicitado = null,
+    DateTime? FechaHoraLlegada = null);
 
 public record EventoCiudadanoViewModel(
     int Id,

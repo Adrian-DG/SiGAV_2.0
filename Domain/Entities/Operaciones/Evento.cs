@@ -240,24 +240,33 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         AgregarTiposGenerales(tipoEventoIds);
     }
 
-    /// <summary>Agrega una unidad de apoyo (o un apoyo solicitado, como la unidad alfa).</summary>
-    public void AgregarUnidadApoyo(Unidad unidad, int agenteId, bool yaLlego = true)
+    /// <summary>
+    /// Agrega una unidad de apoyo que ya está en el lugar o, con <paramref name="yaLlego"/> = false, un apoyo
+    /// solicitado (p. ej. la ambulancia alfa), que confirma su llegada con <see cref="ConfirmarLlegadaApoyo"/>.
+    /// Un evento completado ya no admite apoyos solicitados.
+    /// </summary>
+    public EventoUnidadInfo AgregarUnidadApoyo(Unidad unidad, int agenteId, DateTime ahoraUtc, bool yaLlego = true)
     {
         AsegurarActivo();
+        ArgumentNullException.ThrowIfNull(unidad);
+        if (!yaLlego && Estado == EstadoEventoEnum.Completado)
+            throw new DomainException("El evento ya fue completado: no se puede solicitar apoyo.");
         if (_unidades.Any(u => u.UnidadId == unidad.Id))
             throw new DomainException($"La unidad '{unidad.Ficha}' ya participa en el evento.");
 
-        _unidades.Add(EventoUnidadInfo.Crear(unidad, agenteId, yaLlego ? RolUnidadEventoEnum.Apoyo : RolUnidadEventoEnum.ApoyoSolicitado));
+        var apoyo = EventoUnidadInfo.CrearApoyo(unidad, agenteId, yaLlego, ahoraUtc);
+        _unidades.Add(apoyo);
+        return apoyo;
     }
 
-    /// <summary>El apoyo solicitado llegó al lugar.</summary>
-    public void ConfirmarLlegadaApoyo(int unidadId)
+    /// <summary>El apoyo solicitado llegó al lugar (guarda la hora para medir el tiempo de respuesta).</summary>
+    public void ConfirmarLlegadaApoyo(int unidadId, DateTime llegadaUtc)
     {
         AsegurarActivo();
         var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId && u.Rol == RolUnidadEventoEnum.ApoyoSolicitado)
             ?? throw new DomainException("La unidad no tiene un apoyo solicitado en este evento.");
 
-        participacion.CambiarRol(RolUnidadEventoEnum.Apoyo);
+        participacion.ConfirmarLlegada(llegadaUtc);
     }
 
     /// <summary>
