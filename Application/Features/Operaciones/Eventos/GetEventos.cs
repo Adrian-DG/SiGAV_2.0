@@ -75,7 +75,7 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         if (request.DenominacionId is { } denominacionId) query = query.Where(e => e.Unidades.Any(u => u.DenominacionId == denominacionId));
         if (request.TramoId is { } tramoId) query = query.Where(e => e.TramoId == tramoId);
         if (request.SolicitandoApoyo)
-            query = query.Where(e => e.Estado != EstadoEventoEnum.Completado && e.SolicitudesApoyo.Any(s => s.AtendidaUtc == null));
+            query = query.Where(e => e.SolicitudesApoyo.Any(s => s.AtendidaUtc == null));
         if (QueryableExtensions.PatronBusqueda(request.Ciudadano) is { } patron)
         {
             // La cédula se guarda sin guiones: "001-2345678-9" también debe encontrarla
