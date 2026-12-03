@@ -24,13 +24,9 @@ internal sealed class SiGAVContextDesignTimeFactory : IDesignTimeDbContextFactor
             .AddEnvironmentVariables()
             .Build();
 
-        var connectionString = environment == "Production"
-            ? configuration.GetConnectionString("ProductionConnection")
-            : configuration.GetConnectionString("DevelopmentConnection");
-
         // Sin interceptores: la auditoría no aplica al generar o aplicar migraciones
         var options = new DbContextOptionsBuilder<SiGAVContext>();
-        options.UsarSqlServer(connectionString);
+        options.UsarProveedor(configuration, environment == "Production");
         return new SiGAVContext(options.Options);
     }
 

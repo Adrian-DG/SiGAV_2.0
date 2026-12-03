@@ -34,31 +34,13 @@ public static class DependencyInjection
         // Requiere IMonitorTiempoReal (lo registra Presentation, junto a los hubs de SignalR)
         services.AddScoped<CambiosTiempoRealInterceptor>();
 
-
+        // Proveedor según "DatabaseProvider" (SqlServer | Sqlite); las herramientas de EF leen el mismo valor
         services.AddDbContext<SiGAVContext>((sp, opt) =>
         {
-            var connectionString = environment.IsProduction()
-                ? configuration.GetConnectionString("ProductionConnection")
-                : configuration.GetConnectionString("DevelopmentConnection");
-
-            opt.UsarSqlServer(connectionString);
-            opt.AddInterceptors(
-                sp.GetRequiredService<AuditableEntityInterceptor>(),
-                sp.GetRequiredService<CambiosTiempoRealInterceptor>());
+            opt.UsarProveedor(configuration, environment.IsProduction());
+            opt.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>());
             opt.EnableDetailedErrors();
         });
-
-        //services.AddDbContext<SiGAVContext>((sp, opt) =>
-        //{
-        //    var connectionString = environment.IsProduction()
-        //        ? configuration.GetConnectionString("ProductionConnection")
-        //        : configuration.GetConnectionString("DevelopmentConnection");
-
-        //    opt.UsarSqlite(connectionString);
-        //    opt.AddInterceptors(sp.GetRequiredService<AuditableEntityInterceptor>());
-        //    opt.EnableDetailedErrors();
-        //});
-    
 
         // Mismo contexto por request: escritura (IUnitOfWork + repositorios) y lectura (Queries)
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<SiGAVContext>());
