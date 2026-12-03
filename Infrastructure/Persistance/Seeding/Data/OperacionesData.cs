@@ -63,18 +63,18 @@ internal static class OperacionesData
     ];
 
     /// <summary>Niveles de denominación (TipoUnidad en SiGAV 1.0).</summary>
-    public static readonly (string Nombre, JerarquiaEnum Jerarquia, bool EsAmbulancia)[] NivelesDenominacion =
+    public static readonly (string Nombre, JerarquiaEnum Jerarquia, bool EsAmbulancia, bool EsGrua)[] NivelesDenominacion =
     [
-        ("Supervisor Regional", JerarquiaEnum.Regional, false),
-        ("Encargado de Tramo", JerarquiaEnum.Tramo, false),
-        ("Móvil", JerarquiaEnum.Unidad, false),
-        ("Unidad", JerarquiaEnum.Unidad, false),
-        ("Taller", JerarquiaEnum.Unidad, false),
-        ("Ambulancia", JerarquiaEnum.Unidad, true),
-        ("Grúa", JerarquiaEnum.Unidad, false),
-        ("Rescate", JerarquiaEnum.Unidad, false),
-        ("CODEVIAL", JerarquiaEnum.Unidad, false),
-        ("Motorizada", JerarquiaEnum.Unidad, false)
+        ("Supervisor Regional", JerarquiaEnum.Regional, false, false),
+        ("Encargado de Tramo", JerarquiaEnum.Tramo, false, false),
+        ("Móvil", JerarquiaEnum.Unidad, false, false),
+        ("Unidad", JerarquiaEnum.Unidad, false, false),
+        ("Taller", JerarquiaEnum.Unidad, false, false),
+        ("Ambulancia", JerarquiaEnum.Unidad, true, false),
+        ("Grúa", JerarquiaEnum.Unidad, false, true),
+        ("Rescate", JerarquiaEnum.Unidad, false, false),
+        ("CODEVIAL", JerarquiaEnum.Unidad, false, false),
+        ("Motorizada", JerarquiaEnum.Unidad, false, false)
     ];
 
     /// <summary>Tipos de evento (TipoAsistencia en SiGAV 1.0).</summary>

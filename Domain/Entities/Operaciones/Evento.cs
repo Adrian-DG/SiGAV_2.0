@@ -59,7 +59,7 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     private readonly List<EventoCiudadanoInfo> _ciudadanos = new();
     private readonly List<EventoEvidencia> _evidencias = new();
     private readonly List<EventoTipoEvento> _tipos = new();
-    private readonly List<SolicitudAmbulancia> _solicitudesAmbulancia = new();
+    private readonly List<SolicitudApoyo> _solicitudesApoyo = new();
 
     /// <summary>
     /// Personas con atención prehospitalaria que <see cref="ReemplazarDatos"/> conservó y que aún no se
@@ -72,8 +72,8 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     public IReadOnlyCollection<EventoCiudadanoInfo> Ciudadanos => _ciudadanos.AsReadOnly();
     public IReadOnlyCollection<EventoEvidencia> Evidencias => _evidencias.AsReadOnly();
 
-    /// <summary>Pedidos de ambulancia de la unidad en campo a la central (ver <see cref="SolicitarAmbulancia"/>).</summary>
-    public IReadOnlyCollection<SolicitudAmbulancia> SolicitudesAmbulancia => _solicitudesAmbulancia.AsReadOnly();
+    /// <summary>Pedidos de apoyo (ambulancia o grúa) de la unidad en campo (ver <see cref="SolicitarApoyo"/>).</summary>
+    public IReadOnlyCollection<SolicitudApoyo> SolicitudesApoyo => _solicitudesApoyo.AsReadOnly();
 
     /// <summary>
     /// Tipos atendidos (un evento puede tener varios, como en SiGAV 1.0): una fila por tipo y por quién
@@ -246,10 +246,11 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
     /// <summary>
     /// Agrega una unidad de apoyo que ya está en el lugar o, con <paramref name="yaLlego"/> = false, un apoyo
-    /// solicitado (p. ej. la ambulancia alfa), que confirma su llegada con <see cref="ConfirmarLlegadaApoyo"/>.
-    /// Un evento completado ya no admite apoyos solicitados.
+    /// solicitado (ambulancia o grúa), que confirma su llegada con <see cref="ConfirmarLlegadaApoyo"/>.
+    /// <paramref name="tipo"/>: el tipo de apoyo de la unidad; designarla atiende el pedido pendiente de
+    /// ese tipo. Un evento completado ya no admite apoyos solicitados.
     /// </summary>
-    public EventoUnidadInfo AgregarUnidadApoyo(Unidad unidad, int agenteId, DateTime ahoraUtc, bool yaLlego = true)
+    public EventoUnidadInfo AgregarUnidadApoyo(Unidad unidad, int agenteId, DateTime ahoraUtc, bool yaLlego = true, TipoApoyoEnum? tipo = null)
     {
         AsegurarActivo();
         ArgumentNullException.ThrowIfNull(unidad);
@@ -261,33 +262,34 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         var apoyo = EventoUnidadInfo.CrearApoyo(unidad, agenteId, yaLlego, ahoraUtc);
         _unidades.Add(apoyo);
 
-        // Designar una ambulancia atiende el pedido pendiente de la unidad en campo
-        if (!yaLlego)
-            foreach (var solicitud in _solicitudesAmbulancia.Where(s => s.Pendiente))
+        // Designar la unidad atiende el pedido pendiente de su tipo que hizo la unidad en campo
+        if (!yaLlego && tipo is { } tipoApoyo)
+            foreach (var solicitud in _solicitudesApoyo.Where(s => s.Pendiente && s.Tipo == tipoApoyo))
                 solicitud.Atender(ahoraUtc);
 
         return apoyo;
     }
 
     /// <summary>
-    /// La unidad en campo pide a la central una ambulancia. Requiere las solicitudes cargadas. Solo una
-    /// pendiente a la vez y no con el evento completado.
+    /// La unidad en campo pide apoyo (ambulancia o grúa). Requiere las solicitudes cargadas. Solo una
+    /// pendiente por tipo a la vez y no con el evento completado.
     /// </summary>
-    public SolicitudAmbulancia SolicitarAmbulancia(int unidadId, int agenteId, DateTime ahoraUtc, int? cantidadPacientes, string? comentario)
+    public SolicitudApoyo SolicitarApoyo(TipoApoyoEnum tipo, int unidadId, int agenteId, DateTime ahoraUtc, int? cantidadPacientes, string? comentario)
     {
         AsegurarActivo();
         if (Estado == EstadoEventoEnum.Completado)
-            throw new DomainException("El evento ya fue completado: no se puede solicitar una ambulancia.");
+            throw new DomainException("El evento ya fue completado: no se puede solicitar apoyo.");
         if (_unidades.All(u => u.UnidadId != unidadId))
             throw new DomainException("La unidad no participa en este evento.");
-        if (_solicitudesAmbulancia.Any(s => s.Pendiente))
-            throw new DomainException("Ya hay una solicitud de ambulancia pendiente para este evento.");
+        if (_solicitudesApoyo.Any(s => s.Pendiente && s.Tipo == tipo))
+            throw new DomainException(tipo == TipoApoyoEnum.Grua
+                ? "Ya hay una solicitud de grúa pendiente para este evento."
+                : "Ya hay una solicitud de ambulancia pendiente para este evento.");
 
-        var solicitud = SolicitudAmbulancia.Crear(unidadId, agenteId, ahoraUtc, cantidadPacientes, comentario);
-        _solicitudesAmbulancia.Add(solicitud);
+        var solicitud = SolicitudApoyo.Crear(tipo, unidadId, agenteId, ahoraUtc, cantidadPacientes, comentario);
+        _solicitudesApoyo.Add(solicitud);
         return solicitud;
     }
-
     /// <summary>El apoyo solicitado llegó al lugar (guarda la hora para medir el tiempo de respuesta).</summary>
     public void ConfirmarLlegadaApoyo(int unidadId, DateTime llegadaUtc)
     {

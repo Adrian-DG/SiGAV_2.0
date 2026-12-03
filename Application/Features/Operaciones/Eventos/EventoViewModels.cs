@@ -6,7 +6,9 @@ namespace Application.Features.Operaciones.Eventos;
 /// Fila del listado. Los nombres coinciden con EventoListItem de la app móvil
 /// (Mobile/src/features/events/types.ts); de Agente en adelante son para front desk (la app los ignora).
 /// Agente/UnidadId/AgenteId: la unidad principal y quien la operaba. TotalPersonas/TotalVehiculos:
-/// todos los del evento (el principal incluido). Las fechas van en UTC (con "Z").
+/// todos los del evento (el principal incluido). SolicitandoApoyo: la unidad en campo pidió apoyo (ambulancia
+/// o grúa) y aún no se designa (no es un estado del evento); ApoyosPendientes: de qué tipos. Las fechas
+/// van en UTC (con "Z").
 /// </summary>
 public record EventoListItemViewModel(
     int Id,
@@ -24,7 +26,9 @@ public record EventoListItemViewModel(
     int TotalPersonas,
     int TotalVehiculos,
     int? UnidadId,
-    int? AgenteId);
+    int? AgenteId,
+    bool SolicitandoApoyo = false,
+    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null);
 
 public record EventoDetalleViewModel(
     int Id,
@@ -52,7 +56,7 @@ public record EventoDetalleViewModel(
     IReadOnlyList<EventoCiudadanoViewModel> Ciudadanos,
     IReadOnlyList<EventoEvidenciaViewModel> Evidencias,
     DateTime CreatedAt,
-    IReadOnlyList<SolicitudAmbulanciaViewModel>? SolicitudesAmbulancia = null);
+    IReadOnlyList<SolicitudApoyoViewModel>? SolicitudesApoyo = null);
 
 public record EventoTipoViewModel(int Id, string Nombre, CategoriaEventoEnum Categoria);
 

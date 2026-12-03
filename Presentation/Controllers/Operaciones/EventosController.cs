@@ -108,37 +108,42 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
     }
 
     /// <summary>
-    /// La unidad en campo pide una ambulancia a la central (solo app; evento activo y sin completar). La
-    /// central recibe el aviso en tiempo real. 409 si ya hay un pedido pendiente.
+    /// La unidad en campo pide apoyo (solo app; evento activo y sin completar): tipo 1 = ambulancia (con la
+    /// cantidad de pacientes, opcional) o 2 = grúa. Quien lo designa recibe el aviso en tiempo real. 409 si
+    /// ya hay un pedido pendiente de ese tipo.
     /// </summary>
     [Authorize(Policy = SesionPolicies.Movil)]
-    [HttpPost("{id:int}/solicitud-ambulancia")]
-    public async Task<IActionResult> SolicitarAmbulancia([FromRoute] int id, [FromBody] SolicitarAmbulanciaRequest? request, CancellationToken cancellationToken)
-        => Ok(await Mediator.Send(new SolicitarAmbulanciaCommand(id, request?.CantidadPacientes, request?.Comentario), cancellationToken));
-
-    /// <summary>Pedidos de ambulancia sin atender, los más antiguos primero (front desk con eventos.asignar).</summary>
-    [Authorize(Policy = SesionPolicies.Web)]
-    [RequierePermiso(Permisos.EventosAsignar)]
-    [HttpGet("solicitudes-ambulancia")]
-    public async Task<IActionResult> SolicitudesAmbulanciaPendientes(CancellationToken cancellationToken)
-        => Ok(await Mediator.Send(new GetSolicitudesAmbulanciaPendientesQuery(), cancellationToken));
+    [HttpPost("{id:int}/solicitud-apoyo")]
+    public async Task<IActionResult> SolicitarApoyo([FromRoute] int id, [FromBody] SolicitarApoyoRequest request, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new SolicitarApoyoCommand(id, request.Tipo, request.CantidadPacientes, request.Comentario), cancellationToken));
 
     /// <summary>
-    /// Ambulancias con sesión abierta en la app que pueden ir como apoyo del evento: primero las del tramo
-    /// del evento y las disponibles. Solo front desk con eventos.asignar.
+    /// Pedidos de apoyo sin atender que el usuario puede designar, los más antiguos primero: ambulancias con
+    /// prehospitalaria.asignar, grúas con eventos.asignar.
     /// </summary>
-    [HttpGet("{id:int}/ambulancias")]
-    public async Task<IActionResult> Ambulancias([FromRoute] int id, CancellationToken cancellationToken)
-        => Ok(await Mediator.Send(new GetAmbulanciasDisponiblesQuery(id), cancellationToken));
+    [Authorize(Policy = SesionPolicies.Web)]
+    [HttpGet("solicitudes-apoyo")]
+    public async Task<IActionResult> SolicitudesApoyoPendientes(CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new GetSolicitudesApoyoPendientesQuery(), cancellationToken));
 
     /// <summary>
-    /// Solicita una ambulancia como apoyo del evento (activo y sin completar): queda como apoyo solicitado
-    /// con la hora y la ambulancia recibe la notificación si tiene la app conectada. Front desk con
-    /// eventos.asignar; se llama una vez por ambulancia. 409 si no tiene sesión o no está libre.
+    /// Unidades del tipo indicado (1 = ambulancia, 2 = grúa) con sesión abierta en la app que pueden ir como
+    /// apoyo del evento: primero las del tramo del evento y las disponibles. Front desk con el permiso del
+    /// tipo (ambulancia: prehospitalaria.asignar; grúa: eventos.asignar).
+    /// </summary>
+    [HttpGet("{id:int}/unidades-apoyo")]
+    public async Task<IActionResult> UnidadesApoyo([FromRoute] int id, [FromQuery] TipoApoyoEnum tipo, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new GetUnidadesApoyoDisponiblesQuery(id, tipo), cancellationToken));
+
+    /// <summary>
+    /// Designa una ambulancia o una grúa (según el nivel de su denominación) como apoyo del evento (activo y
+    /// sin completar): queda como apoyo solicitado con la hora. Front desk con el permiso del tipo; se llama
+    /// una vez por unidad. La unidad designada y la principal reciben la notificación si tienen la app
+    /// conectada. 409 si no tiene sesión, no es de apoyo o no está libre.
     /// </summary>
     [HttpPost("{id:int}/apoyos")]
-    public async Task<IActionResult> SolicitarApoyo([FromRoute] int id, [FromBody] SolicitarApoyoRequest request, CancellationToken cancellationToken)
-        => Ok(await Mediator.Send(new SolicitarApoyoEventoCommand(id, request.UnidadId, request.AgenteId), cancellationToken));
+    public async Task<IActionResult> DesignarApoyo([FromRoute] int id, [FromBody] DesignarApoyoRequest request, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new DesignarApoyoCommand(id, request.UnidadId, request.AgenteId), cancellationToken));
 
     /// <summary>La unidad de apoyo solicitada llegó al lugar (solo app; el estado del evento no cambia).</summary>
     [Authorize(Policy = SesionPolicies.Movil)]
@@ -233,8 +238,8 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
 
     public record IniciarRequest(DateTime? FechaHoraLlegadaUtc);
 
-    public record SolicitarApoyoRequest(int UnidadId, int? AgenteId);
-    public record SolicitarAmbulanciaRequest(int? CantidadPacientes, string? Comentario);
+    public record DesignarApoyoRequest(int UnidadId, int? AgenteId);
+    public record SolicitarApoyoRequest(TipoApoyoEnum Tipo, int? CantidadPacientes, string? Comentario);
 
     public record RegistrarAtencionesRequest(IReadOnlyList<AtencionPacienteRequest> Pacientes);
 

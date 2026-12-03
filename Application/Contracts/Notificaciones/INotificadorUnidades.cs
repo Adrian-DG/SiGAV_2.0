@@ -44,10 +44,16 @@ public static class TiposNotificacion
     public const string EventoAsignado = "evento-asignado";
 
     /// <summary>
-    /// Se pidió a la ambulancia como apoyo de un evento: lo ve en sus eventos asignados con el rol
+    /// Se designó a la unidad (ambulancia o grúa) como apoyo de un evento: lo ve en sus eventos asignados con el rol
     /// Apoyo solicitado y confirma su llegada desde la app.
     /// </summary>
     public const string ApoyoSolicitado = "apoyo-solicitado";
+
+    /// <summary>
+    /// Se designó la ambulancia o la grúa que pidió la unidad principal del evento: le avisa cuál va
+    /// en camino.
+    /// </summary>
+    public const string ApoyoDesignado = "apoyo-designado";
 
     /// <summary>Un evento asignado a la unidad se anuló antes de completarse.</summary>
     public const string EventoAnulado = "evento-anulado";

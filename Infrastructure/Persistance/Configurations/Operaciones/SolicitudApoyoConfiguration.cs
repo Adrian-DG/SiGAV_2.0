@@ -4,14 +4,14 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Infrastructure.Persistance.Configurations.Operaciones;
 
-internal sealed class SolicitudAmbulanciaConfiguration : IEntityTypeConfiguration<SolicitudAmbulancia>
+internal sealed class SolicitudApoyoConfiguration : IEntityTypeConfiguration<SolicitudApoyo>
 {
-    public void Configure(EntityTypeBuilder<SolicitudAmbulancia> builder)
+    public void Configure(EntityTypeBuilder<SolicitudApoyo> builder)
     {
-        builder.ToTable("evento_solicitud_ambulancia", Schemas.Operaciones);
+        builder.ToTable("evento_solicitud_apoyo", Schemas.Operaciones);
         builder.HasKey(s => s.Id);
 
-        builder.Property(s => s.Comentario).HasMaxLength(SolicitudAmbulancia.ComentarioMaxLength);
+        builder.Property(s => s.Comentario).HasMaxLength(SolicitudApoyo.ComentarioMaxLength);
         builder.Ignore(s => s.Pendiente);
 
         // Referencias a otros agregados: nunca en cascada
@@ -24,13 +24,13 @@ internal sealed class SolicitudAmbulanciaConfiguration : IEntityTypeConfiguratio
             .HasForeignKey(s => s.AgenteId)
             .OnDelete(DeleteBehavior.Restrict);
 
-        // La central consulta las pendientes
-        builder.HasIndex(s => new { s.AtendidaUtc, s.EventoId });
+        // Prehospitalaria y el call center consultan las pendientes de su tipo
+        builder.HasIndex(s => new { s.AtendidaUtc, s.Tipo, s.EventoId });
 
-        // Garantía en BD además del dominio: una sola pendiente por evento
-        builder.HasIndex(s => s.EventoId)
+        // Garantía en BD además del dominio: una sola pendiente por tipo en cada evento
+        builder.HasIndex(s => new { s.EventoId, s.Tipo })
             .IsUnique()
             .HasFilter("[AtendidaUtc] IS NULL")
-            .HasDatabaseName("UX_evento_solicitud_ambulancia_pendiente");
+            .HasDatabaseName("UX_evento_solicitud_apoyo_pendiente");
     }
 }

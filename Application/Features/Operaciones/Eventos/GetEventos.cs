@@ -16,6 +16,7 @@ namespace Application.Features.Operaciones.Eventos;
 // En la app solo aparecen los eventos en que participa su unidad y nunca los anulados.
 // Agente, unidad y denominación: eventos en que participan con cualquier rol. Ciudadano: cédula,
 // nombre, apellido o teléfono de una persona del evento, o la placa de uno de sus vehículos.
+// SolicitandoApoyo: solo los sin completar con un pedido de apoyo (ambulancia o grúa) sin designar.
 public record GetEventosQuery(
     EstadoEventoEnum? Estado = null,
     DateOnly? Desde = null,
@@ -26,6 +27,7 @@ public record GetEventosQuery(
     int? DenominacionId = null,
     int? TramoId = null,
     string? Ciudadano = null,
+    bool SolicitandoApoyo = false,
     int Page = 1,
     int Size = 20) : IRequest<PagedResult<EventoListItemViewModel>>, IPagedQuery;
 
@@ -72,6 +74,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         if (request.UnidadId is { } filtroUnidadId) query = query.Where(e => e.Unidades.Any(u => u.UnidadId == filtroUnidadId));
         if (request.DenominacionId is { } denominacionId) query = query.Where(e => e.Unidades.Any(u => u.DenominacionId == denominacionId));
         if (request.TramoId is { } tramoId) query = query.Where(e => e.TramoId == tramoId);
+        if (request.SolicitandoApoyo)
+            query = query.Where(e => e.Estado != EstadoEventoEnum.Completado && e.SolicitudesApoyo.Any(s => s.AtendidaUtc == null));
         if (QueryableExtensions.PatronBusqueda(request.Ciudadano) is { } patron)
         {
             // La cédula se guarda sin guiones: "001-2345678-9" también debe encontrarla
@@ -116,7 +120,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                     .FirstOrDefault(),
                 e.Vehiculos.OrderBy(v => v.Id).Select(v => v.Datos).FirstOrDefault(),
                 e.Ciudadanos.Count(),
-                e.Vehiculos.Count()))
+                e.Vehiculos.Count(),
+                e.SolicitudesApoyo.Where(s => s.AtendidaUtc == null).Select(s => s.Tipo).ToList()))
             .ToPagedResultAsync(request.Page, request.Size, cancellationToken);
 
         var catalogo = await CatalogoVehiculo.CargarAsync(db, pagina.Items.Select(f => f.Vehiculo), cancellationToken);
@@ -137,7 +142,9 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                 f.TotalPersonas,
                 f.TotalVehiculos,
                 f.Principal?.UnidadId,
-                f.Principal?.AgenteId))
+                f.Principal?.AgenteId,
+                f.Estado != EstadoEventoEnum.Completado && f.ApoyosPendientes.Count > 0,
+                f.Estado != EstadoEventoEnum.Completado ? f.ApoyosPendientes.Distinct().Order().ToList() : []))
             .ToList();
 
         return new PagedResult<EventoListItemViewModel>(items, pagina.Page, pagina.Size, pagina.TotalCount);
@@ -179,7 +186,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         DatosPersona? Persona,
         DatosVehiculo? Vehiculo,
         int TotalPersonas,
-        int TotalVehiculos);
+        int TotalVehiculos,
+        List<TipoApoyoEnum> ApoyosPendientes);
 }
 
 // Query: detalle. Para la app, un evento de otra unidad responde 404 (no se revela que existe).
@@ -206,7 +214,7 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
             .Include(e => e.Vehiculos).ThenInclude(v => v.Tipos)
             .Include(e => e.Ciudadanos).ThenInclude(c => c.Tipos)
             .Include(e => e.Evidencias)
-            .Include(e => e.SolicitudesAmbulancia)
+            .Include(e => e.SolicitudesApoyo)
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("El evento", request.EventoId);
 
@@ -238,7 +246,7 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                 .Where(a => personalIds.Contains(a.Id))
                 .ToDictionaryAsync(a => a.Id, a => a.Nombre + " " + a.Apellido, cancellationToken);
 
-        var solicitanteIds = evento.SolicitudesAmbulancia.Select(s => s.AgenteId).Distinct().ToList();
+        var solicitanteIds = evento.SolicitudesApoyo.Select(s => s.AgenteId).Distinct().ToList();
         var solicitantes = solicitanteIds.Count == 0
             ? new Dictionary<int, string>()
             : await db.Agentes
@@ -312,10 +320,11 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                 .Select(e => new EventoEvidenciaViewModel(e.Id, e.Tipo, e.ContentType, e.TamanoBytes, e.EventoCiudadanoId, e.EventoVehiculoId, e.RegistradaUtc))
                 .ToList(),
             evento.CreatedAt,
-            evento.SolicitudesAmbulancia
+            evento.SolicitudesApoyo
                 .OrderBy(s => s.SolicitadaUtc)
-                .Select(s => new SolicitudAmbulanciaViewModel(
+                .Select(s => new SolicitudApoyoViewModel(
                     s.Id,
+                    s.Tipo,
                     s.SolicitadaUtc,
                     s.UnidadId,
                     evento.Unidades.FirstOrDefault(u => u.UnidadId == s.UnidadId)?.Unidad?.Ficha ?? string.Empty,

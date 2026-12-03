@@ -16,5 +16,11 @@ public class NivelDenominacion : NamedMetadata
     /// </summary>
     public bool EsAmbulancia { get; set; }
 
+    /// <summary>Unidades de este nivel van como apoyo de grúa (las designa el call center).</summary>
+    public bool EsGrua { get; set; }
+
     public bool EsEncargado => Jerarquia != JerarquiaEnum.Unidad;
+
+    /// <summary>Tipo de apoyo que presta una unidad de este nivel, o null si no es una unidad de apoyo.</summary>
+    public TipoApoyoEnum? TipoApoyo => EsAmbulancia ? TipoApoyoEnum.Ambulancia : EsGrua ? TipoApoyoEnum.Grua : null;
 }

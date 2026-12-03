@@ -21,8 +21,8 @@ public class MonitoreoHub : Hub
     public static readonly IReadOnlyDictionary<string, string[]> PermisosPorTipo = new Dictionary<string, string[]>
     {
         [TiposCambioTiempoReal.Eventos] = [Permisos.EventosVer, Permisos.EventosAsignar, Permisos.CalidadEvaluar],
-        [TiposCambioTiempoReal.Unidades] = [Permisos.UnidadesVer, Permisos.EventosAsignar, Permisos.UnidadesNotificar],
-        [TiposCambioTiempoReal.SolicitudesAmbulancia] = [Permisos.EventosAsignar],
+        [TiposCambioTiempoReal.Unidades] = [Permisos.UnidadesVer, Permisos.EventosAsignar, Permisos.UnidadesNotificar, Permisos.PrehospitalariaAsignar],
+        [TiposCambioTiempoReal.SolicitudesApoyo] = [Permisos.PrehospitalariaAsignar, Permisos.EventosAsignar],
     };
 
     public static string Grupo(string tipo) => $"monitoreo-{tipo}";

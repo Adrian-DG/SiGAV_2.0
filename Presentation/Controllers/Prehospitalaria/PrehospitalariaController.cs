@@ -27,6 +27,16 @@ public class PrehospitalariaController(IMediator mediator) : GenericController(m
         => Ok(await Mediator.Send(query, cancellationToken));
 
     /// <summary>
+    /// Eventos en los que se pidió una ambulancia o participa una (sean o no accidentes); el call center
+    /// R5 los ve en /eventos. Primero los que esperan que se designe la ambulancia, luego los más
+    /// recientes. filtro: Todos, SinCompletar (por defecto) o SolicitandoApoyo; desde/hasta: días
+    /// operativos de RD (yyyy-MM-dd).
+    /// </summary>
+    [HttpGet("eventos")]
+    public async Task<IActionResult> Eventos([FromQuery] GetEventosAmbulanciaQuery query, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(query, cancellationToken));
+
+    /// <summary>
     /// Excel de las atenciones del rango (máx. 366 días), con los mismos filtros del listado: hoja de
     /// atenciones (una fila por paciente), hoja de signos vitales (una fila por toma) y parámetros.
     /// </summary>

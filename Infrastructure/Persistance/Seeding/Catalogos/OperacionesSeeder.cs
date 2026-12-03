@@ -40,6 +40,7 @@ internal sealed class OperacionesSeeder(SiGAVContext context) : ISeeder
                 Nombre = n.Nombre,
                 Jerarquia = n.Jerarquia,
                 EsAmbulancia = n.EsAmbulancia,
+                EsGrua = n.EsGrua,
                 IsActive = true
             }));
 

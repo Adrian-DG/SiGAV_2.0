@@ -18,6 +18,7 @@ public static class Permisos
     public const string CalidadEvaluar = "calidad.evaluar";
     public const string CalidadEncuestas = "calidad.encuestas";
     public const string PrehospitalariaVer = "prehospitalaria.ver";
+    public const string PrehospitalariaAsignar = "prehospitalaria.asignar";
     public const string HospitalesGestionar = "hospitales.gestionar";
 
     // Módulos: agrupan los permisos en el front desk (Usuarios). El orden de Todos es el de pantalla.
@@ -45,6 +46,7 @@ public static class Permisos
         new(CalidadEncuestas, ModuloCalidad, "Administrar encuestas", "Crear nuevas versiones de la encuesta de calidad y publicarlas."),
 
         new(PrehospitalariaVer, ModuloPrehospitalaria, "Consultar atenciones prehospitalarias", "Ver los datos clínicos de los pacientes atendidos por las ambulancias (signos vitales, diagnóstico, traslado) y exportarlos a Excel.", Requiere: EventosVer),
+        new(PrehospitalariaAsignar, ModuloPrehospitalaria, "Designar ambulancias", "Ver los pedidos de ambulancia de las unidades en campo y designar qué ambulancia acude a cada evento.", Requiere: PrehospitalariaVer, AlCrearOtorgarA: PrehospitalariaVer),
         new(HospitalesGestionar, ModuloPrehospitalaria, "Gestionar hospitales", "Dar de alta, editar y desactivar los centros de salud que reciben a los pacientes trasladados."),
 
         new(UsuariosGestionar, ModuloAdministracion, "Usuarios y permisos", "Crear usuarios del front desk y asignarles permisos."),
