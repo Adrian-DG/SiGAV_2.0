@@ -15,6 +15,9 @@ builder.Services.AddApplication();
 // Metas de llegada para los tiempos de respuesta (Estadisticas:MetasLlegada; por defecto 15/30 min)
 builder.Services.Configure<Application.Features.Estadisticas.MetasLlegadaOptions>(
     builder.Configuration.GetSection(Application.Features.Estadisticas.MetasLlegadaOptions.SectionName));
+// Metas de los apoyos para la línea de tiempo del evento (Estadisticas:MetasApoyo)
+builder.Services.Configure<Application.Features.Operaciones.Eventos.MetasApoyoOptions>(
+    builder.Configuration.GetSection(Application.Features.Operaciones.Eventos.MetasApoyoOptions.SectionName));
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 
 // Detrás de un proxy (Dev Tunnels, IIS, nginx...): la URL pública llega en X-Forwarded-*.

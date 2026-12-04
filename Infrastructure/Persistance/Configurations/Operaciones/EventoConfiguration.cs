@@ -31,6 +31,8 @@ internal sealed class EventoConfiguration : IEntityTypeConfiguration<Evento>
         // Estadísticas y bandejas filtran por fecha del reporte (no por la de guardado)
         builder.HasIndex(e => new { e.IsActive, e.FechaHoraReporteUtc });
         builder.HasIndex(e => e.Estado);
+        // Bandeja de la central: abiertos primero por prioridad
+        builder.HasIndex(e => new { e.Estado, e.Prioridad });
 
         builder.HasOne(e => e.Municipio)
             .WithMany()
@@ -51,6 +53,16 @@ internal sealed class EventoConfiguration : IEntityTypeConfiguration<Evento>
         builder.HasMany(e => e.Evidencias)
             .WithOne()
             .HasForeignKey(ev => ev.EventoId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Pedidos de apoyo (ambulancia o grúa): parte del agregado
+        builder.HasMany(e => e.SolicitudesApoyo)
+            .WithOne()
+            .HasForeignKey(s => s.EventoId)
+            .OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(e => e.ServiciosGrua)
+            .WithOne()
+            .HasForeignKey(s => s.EventoId)
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.Ignore(e => e.UnidadPrincipal);

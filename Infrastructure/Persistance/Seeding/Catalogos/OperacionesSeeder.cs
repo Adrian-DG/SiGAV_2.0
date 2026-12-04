@@ -40,6 +40,7 @@ internal sealed class OperacionesSeeder(SiGAVContext context) : ISeeder
                 Nombre = n.Nombre,
                 Jerarquia = n.Jerarquia,
                 EsAmbulancia = n.EsAmbulancia,
+                EsGrua = n.EsGrua,
                 IsActive = true
             }));
 
@@ -51,8 +52,11 @@ internal sealed class OperacionesSeeder(SiGAVContext context) : ISeeder
                 IsActive = true
             }));
 
-        if (!await context.TiposCierre.AnyAsync(cancellationToken))
-            context.TiposCierre.AddRange(OperacionesData.TiposCierre.Select(nombre => new TipoCierre
+        // Por nombre, no solo con la tabla vacía: una base existente recibe los tipos nuevos (se agregan al final)
+        var cierresExistentes = await context.TiposCierre.Select(t => t.Nombre).ToListAsync(cancellationToken);
+        context.TiposCierre.AddRange(OperacionesData.TiposCierre
+            .Where(nombre => !cierresExistentes.Contains(nombre, StringComparer.OrdinalIgnoreCase))
+            .Select(nombre => new TipoCierre
             {
                 Nombre = nombre,
                 IsActive = true

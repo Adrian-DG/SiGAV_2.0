@@ -40,7 +40,7 @@ internal static class InvolucradosEvento
             var ciudadano = await CiudadanoHistoricoAsync(historico, persona, evento.FechaHoraReporteUtc, cancellationToken);
             var vehiculo = c.VehiculoClave is { } clave ? vehiculoPorClave[clave] : null;
 
-            ciudadanosCreados.Add(evento.AgregarCiudadano(c.Rol, persona, vehiculo, ciudadano, c.TipoEventoIds));
+            ciudadanosCreados.Add(evento.AgregarCiudadano(c.Rol, persona, vehiculo, ciudadano, c.TipoEventoIds, c.Atencion?.ToDominio()));
         }
 
         return (vehiculosCreados, ciudadanosCreados);
@@ -113,7 +113,7 @@ internal static class InvolucradosEvento
     /// y se actualiza si existe. Sin identificación no hay a quién guardar; uno desactivado no se toca
     /// ni se vincula.
     /// </summary>
-    private static async Task<Ciudadano?> CiudadanoHistoricoAsync(
+    internal static async Task<Ciudadano?> CiudadanoHistoricoAsync(
         IHistoricoRepository historico, DatosPersona persona, DateTime fechaEventoUtc, CancellationToken cancellationToken)
     {
         if (persona.Identificacion is not { } identificacion) return null;
@@ -131,7 +131,7 @@ internal static class InvolucradosEvento
     }
 
     /// <summary>Igual que <see cref="CiudadanoHistoricoAsync"/>, por placa.</summary>
-    private static async Task<Vehiculo?> VehiculoHistoricoAsync(
+    internal static async Task<Vehiculo?> VehiculoHistoricoAsync(
         IHistoricoRepository historico, DatosVehiculo datos, DateTime fechaEventoUtc, CancellationToken cancellationToken)
     {
         if (datos.Placa is not { } placa) return null;

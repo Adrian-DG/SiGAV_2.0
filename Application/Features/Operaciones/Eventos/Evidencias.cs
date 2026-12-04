@@ -1,4 +1,5 @@
 using Application.Contracts;
+using Application.Contracts.Authentication;
 using Application.Contracts.Almacenamiento;
 using Application.Exceptions;
 using Domain.Enums;
@@ -74,6 +75,9 @@ public class RegistrarEvidenciaCommandHandler(
         var evento = await eventos.GetParaEvidenciasAsync(request.EventoId, cancellationToken)
             ?? throw new NotFoundException("El evento", request.EventoId);
         EventoAcceso.AsegurarParticipa(evento, currentUser);
+        // Desde el front desk, agregar fotos es parte de corregir el evento
+        if (EventoAcceso.EsWeb(currentUser) && !currentUser.Permisos.Contains(Permisos.EventosCorregir))
+            throw new ForbiddenException("Necesita el permiso para corregir eventos para agregar fotos.");
 
         if (request.RequestId is { } requestId && evento.Evidencias.FirstOrDefault(e => e.RequestId == requestId) is { } existente)
             return new RegistrarEvidenciaResult(existente.Id, EsDuplicado: true);

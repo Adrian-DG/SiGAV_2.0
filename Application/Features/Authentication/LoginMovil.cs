@@ -61,7 +61,8 @@ public class LoginMovilCommandHandler(
                 agenteComponente.Identificacion,
                 agenteComponente.SiglasInstitucion,
                 agenteComponente.GetRango ?? string.Empty,
-                agenteComponente.NombreCompleto);
+                agenteComponente.NombreCompleto,
+                (int)agenteComponente.AreaOperativa);
         }
 
         // Una sola sesión por unidad: si otro agente la está operando (sigue enviando su posición)
@@ -78,7 +79,9 @@ public class LoginMovilCommandHandler(
             agente.NombreCompleto,
             unidad.Id,
             unidad.Ficha,
-            componente));
+            componente,
+            (int)agente.AreaOperativa,
+            agente.AccesoTotal));
     }
 
     internal static string Normalizar(string cedula) => new(cedula.Where(char.IsLetterOrDigit).ToArray());

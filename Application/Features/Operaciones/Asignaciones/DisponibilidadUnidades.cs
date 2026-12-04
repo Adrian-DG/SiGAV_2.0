@@ -24,6 +24,9 @@ public record AgenteDisponibilidadViewModel(
 /// sesión o su componente) no atiende ningún evento. <see cref="ConectadaNotificaciones"/>: tiene la
 /// app abierta y conectada al hub, así que recibirá la notificación al momento.
 /// <see cref="EventosActivos"/>: eventos de la unidad sin completar (pendientes o en curso).
+/// <see cref="EsAmbulancia"/> / <see cref="EsGrua"/>: el nivel de su denominación es de ambulancia (p. ej. la
+/// unidad alfa) o de grúa;
+/// <see cref="TramoId"/>: el tramo de su denominación.
 /// </summary>
 public record UnidadDisponibilidadViewModel(
     int UnidadId,
@@ -37,12 +40,16 @@ public record UnidadDisponibilidadViewModel(
     DateTime FechaHoraRecibidaUtc,
     bool Disponible,
     int EventosActivos,
-    IReadOnlyList<AgenteDisponibilidadViewModel> Agentes);
+    IReadOnlyList<AgenteDisponibilidadViewModel> Agentes,
+    bool EsAmbulancia = false,
+    int? TramoId = null,
+    bool EsGrua = false);
 
 /// <summary>
 /// Qué unidades pueden recibir un evento del call center. Una unidad con sesión abierta en la app
 /// (la que no está desconectada) está disponible si su agente no atiende ningún evento sin completar
-/// o, si opera con componente, si al menos uno de los dos está libre.
+/// o, si opera con componente, si al menos uno de los dos está libre. Una unidad que da apoyo en un evento
+/// (apoyo solicitado o apoyo) no está disponible, aunque su componente esté libre, hasta que se retire.
 ///
 /// Ocupan al agente los eventos del servidor y los que la app tiene en curso en el dispositivo (aún
 /// sin enviar), que reporta con su posición cada ~30 s.
@@ -68,6 +75,9 @@ internal static class DisponibilidadUnidades
                 p.Unidad.Ficha,
                 Denominacion = p.Unidad.Denominacion != null ? p.Unidad.Denominacion.Nombre : null,
                 Tramo = p.Unidad.Denominacion != null ? p.Unidad.Denominacion.Tramo!.Nombre : null,
+                TramoId = p.Unidad.Denominacion != null ? (int?)p.Unidad.Denominacion.TramoId : null,
+                EsAmbulancia = p.Unidad.Denominacion != null && p.Unidad.Denominacion.Nivel!.EsAmbulancia,
+                EsGrua = p.Unidad.Denominacion != null && p.Unidad.Denominacion.Nivel!.EsGrua,
                 p.AgenteId,
                 p.Agente.Nombre,
                 p.Agente.Apellido,
@@ -93,8 +103,8 @@ internal static class DisponibilidadUnidades
 
         var unidadIds = filas.Select(f => f.UnidadId).ToList();
         var ocupaciones = await db.EventoUnidades
-            .Where(u => unidadIds.Contains(u.UnidadId) && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado)
-            .Select(u => new { u.UnidadId, u.AgenteId, u.EventoId })
+            .Where(u => unidadIds.Contains(u.UnidadId) && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado && u.RetiradaUtc == null)
+            .Select(u => new { u.UnidadId, u.AgenteId, u.EventoId, u.Rol })
             .ToListAsync(cancellationToken);
         var porUnidad = ocupaciones.ToLookup(o => o.UnidadId);
 
@@ -102,7 +112,10 @@ internal static class DisponibilidadUnidades
             .Select(f =>
             {
                 var eventos = porUnidad[f.UnidadId].ToList();
-                int? EventoDe(int agenteId) => eventos.Where(e => e.AgenteId == agenteId).Select(e => (int?)e.EventoId).Min();
+                // Una unidad que da apoyo (solicitado o ya en el lugar) queda ocupada completa, con su
+                // componente: no recibe otro evento hasta retirarse, sea cual sea su tipo
+                var eventoApoyo = eventos.Where(e => e.Rol != RolUnidadEventoEnum.Principal).Select(e => (int?)e.EventoId).Min();
+                int? EventoDe(int agenteId) => eventos.Where(e => e.AgenteId == agenteId).Select(e => (int?)e.EventoId).Min() ?? eventoApoyo;
 
                 var agentes = new List<AgenteDisponibilidadViewModel>
                 {
@@ -124,7 +137,10 @@ internal static class DisponibilidadUnidades
                     f.Latitud, f.Longitud, f.FechaHoraRecibidaUtc,
                     agentes.Any(a => a.Disponible),
                     eventos.Select(e => e.EventoId).Distinct().Count(),
-                    agentes);
+                    agentes,
+                    f.EsAmbulancia,
+                    f.TramoId,
+                    f.EsGrua);
             })
             .OrderByDescending(u => u.Disponible)
             .ThenBy(u => u.Estado)

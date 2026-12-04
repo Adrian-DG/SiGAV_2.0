@@ -63,18 +63,18 @@ internal static class OperacionesData
     ];
 
     /// <summary>Niveles de denominación (TipoUnidad en SiGAV 1.0).</summary>
-    public static readonly (string Nombre, JerarquiaEnum Jerarquia, bool EsAmbulancia)[] NivelesDenominacion =
+    public static readonly (string Nombre, JerarquiaEnum Jerarquia, bool EsAmbulancia, bool EsGrua)[] NivelesDenominacion =
     [
-        ("Supervisor Regional", JerarquiaEnum.Regional, false),
-        ("Encargado de Tramo", JerarquiaEnum.Tramo, false),
-        ("Móvil", JerarquiaEnum.Unidad, false),
-        ("Unidad", JerarquiaEnum.Unidad, false),
-        ("Taller", JerarquiaEnum.Unidad, false),
-        ("Ambulancia", JerarquiaEnum.Unidad, true),
-        ("Grúa", JerarquiaEnum.Unidad, false),
-        ("Rescate", JerarquiaEnum.Unidad, false),
-        ("CODEVIAL", JerarquiaEnum.Unidad, false),
-        ("Motorizada", JerarquiaEnum.Unidad, false)
+        ("Supervisor Regional", JerarquiaEnum.Regional, false, false),
+        ("Encargado de Tramo", JerarquiaEnum.Tramo, false, false),
+        ("Móvil", JerarquiaEnum.Unidad, false, false),
+        ("Unidad", JerarquiaEnum.Unidad, false, false),
+        ("Taller", JerarquiaEnum.Unidad, false, false),
+        ("Ambulancia", JerarquiaEnum.Unidad, true, false),
+        ("Grúa", JerarquiaEnum.Unidad, false, true),
+        ("Rescate", JerarquiaEnum.Unidad, false, false),
+        ("CODEVIAL", JerarquiaEnum.Unidad, false, false),
+        ("Motorizada", JerarquiaEnum.Unidad, false, false)
     ];
 
     /// <summary>Tipos de evento (TipoAsistencia en SiGAV 1.0).</summary>
@@ -98,7 +98,10 @@ internal static class OperacionesData
         ("Camión. Rescate", CategoriaEventoEnum.ASISTENCIA)
     ];
 
-    /// <summary>TipoCierreAsistenciaEnum de SiGAV 1.0, en el orden de sus valores (Ids 1 a 7).</summary>
+    /// <summary>
+    /// TipoCierreAsistenciaEnum de SiGAV 1.0, en el orden de sus valores (Ids 1 a 7), y los nuevos de 2.0 al
+    /// final. Agregar siempre al final: el seeder inserta los que falten por nombre.
+    /// </summary>
     public static readonly string[] TiposCierre =
     [
         "Asistida por MOPC",
@@ -107,6 +110,9 @@ internal static class OperacionesData
         "Transferida a DIGESETT",
         "Ciudadano resolvió",
         "Unidad no hizo contacto",
-        "Fuera de jurisdicción"
+        "Fuera de jurisdicción",
+        // SiGAV 2.0: la ambulancia que recibe el evento lo cierra
+        "Trasladado a centro de salud",
+        "Estabilizado, transferido al 911"
     ];
 }

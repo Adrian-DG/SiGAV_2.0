@@ -39,7 +39,8 @@ public record ConfirmarLlegadaApoyoCommand(int EventoId) : IRequest;
 public class ConfirmarLlegadaApoyoCommandHandler(
     IEventoRepository eventos,
     ICurrentUserService currentUser,
-    IUnitOfWork uow) : IRequestHandler<ConfirmarLlegadaApoyoCommand, Unit>
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<ConfirmarLlegadaApoyoCommand, Unit>
 {
     public async Task<Unit> Handle(ConfirmarLlegadaApoyoCommand request, CancellationToken cancellationToken)
     {
@@ -52,7 +53,36 @@ public class ConfirmarLlegadaApoyoCommandHandler(
         if (evento.Estado == EstadoEventoEnum.Completado)
             throw new ConflictException("El evento ya fue completado.");
 
-        evento.ConfirmarLlegadaApoyo(unidadId);
+        evento.ConfirmarLlegadaApoyo(unidadId, timeProvider.GetUtcNow().UtcDateTime);
+
+        await uow.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
+// Command (app): la unidad de apoyo terminó su parte (p. ej. la ambulancia trasladó al paciente) y queda
+// libre. Se admite con el evento completado: la ambulancia puede terminar después que la principal.
+public record RetirarApoyoCommand(int EventoId) : IRequest;
+
+public class RetirarApoyoCommandHandler(
+    IEventoRepository eventos,
+    ICurrentUserService currentUser,
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<RetirarApoyoCommand, Unit>
+{
+    public async Task<Unit> Handle(RetirarApoyoCommand request, CancellationToken cancellationToken)
+    {
+        var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)
+            ?? throw new ForbiddenException("Solo la unidad de apoyo se retira desde la app.");
+
+        var evento = await eventos.GetByIdAsync(request.EventoId, cancellationToken)
+            ?? throw new NotFoundException("El evento", request.EventoId);
+        EventoAcceso.AsegurarParticipa(evento, currentUser);
+        if (!evento.IsActive) throw new ConflictException("El evento está anulado.");
+        if (evento.Unidades.Any(u => u.UnidadId == unidadId && u.Rol == RolUnidadEventoEnum.Principal))
+            throw new ConflictException("La unidad principal no se retira: complete el evento.");
+
+        evento.RetirarApoyo(unidadId, timeProvider.GetUtcNow().UtcDateTime);
 
         await uow.SaveChangesAsync(cancellationToken);
         return Unit.Value;
@@ -112,7 +142,7 @@ public class AnularEventoCommandHandler(
 
         // Solo los que la unidad aún tiene abiertos en la app (los asignados sin completar)
         var avisar = evento.IsActive && evento.Estado != EstadoEventoEnum.Completado;
-        evento.Anular();
+        evento.Anular(timeProvider.GetUtcNow().UtcDateTime);
 
         await uow.SaveChangesAsync(cancellationToken);
 

@@ -17,6 +17,7 @@ public interface IReadDbContext
     IQueryable<Provincia> Provincias { get; }
     IQueryable<Municipio> Municipios { get; }
     IQueryable<Nacionalidad> Nacionalidades { get; }
+    IQueryable<Hospital> Hospitales { get; }
     IQueryable<Rango> Rangos { get; }
     IQueryable<Departamento> Departamentos { get; }
     IQueryable<TipoVehiculo> TiposVehiculo { get; }
@@ -45,6 +46,9 @@ public interface IReadDbContext
     IQueryable<EventoUnidadInfo> EventoUnidades { get; }
     IQueryable<EventoCiudadanoInfo> EventoCiudadanos { get; }
     IQueryable<EventoVehiculoInfo> EventoVehiculos { get; }
+    IQueryable<SolicitudApoyo> SolicitudesApoyo { get; }
+    IQueryable<ServicioGrua> ServiciosGrua { get; }
+    IQueryable<EventoHistorial> EventosHistorial { get; }
 
     // Calidad
     IQueryable<Encuesta> Encuestas { get; }

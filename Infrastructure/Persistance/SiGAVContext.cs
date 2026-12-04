@@ -91,12 +91,14 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
     public DbSet<Provincia> Provincias { get; set; }
     public DbSet<Municipio> Municipios { get; set; }
     public DbSet<Nacionalidad> Nacionalidades { get; set; }
+    public DbSet<Hospital> Hospitales { get; set; }
     public DbSet<Rango> Rangos { get; set; }
     public DbSet<Departamento> Departamentos { get; set; }
     
     // Historico
     public DbSet<Ciudadano> Ciudadanos { get; set; }
     public DbSet<Vehiculo>  Vehiculos { get; set; }
+    public DbSet<EventoHistorial> EventosHistorial { get; set; }
     
     // Operaciones
     public DbSet<TipoEvento> TipoEventos { get; set; }
@@ -113,6 +115,8 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
     public DbSet<DenominacionTramo> DenominacionTramos { get; set; }
     public DbSet<EventoTipoEvento> EventoTiposEvento { get; set; }
     public DbSet<EventoEvidencia> EventoEvidencias { get; set; }
+    public DbSet<SolicitudApoyo> SolicitudesApoyo { get; set; }
+    public DbSet<ServicioGrua> ServiciosGrua { get; set; }
     public DbSet<HistorialDenominacionUnidad> HistorialDenominaciones { get; set; }
     public DbSet<UnidadPosicion> UnidadPosiciones { get; set; }
     public DbSet<Flota> Flotas { get; set; }
@@ -131,6 +135,7 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
     IQueryable<Provincia> IReadDbContext.Provincias => Provincias.AsNoTracking();
     IQueryable<Municipio> IReadDbContext.Municipios => Municipios.AsNoTracking();
     IQueryable<Nacionalidad> IReadDbContext.Nacionalidades => Nacionalidades.AsNoTracking();
+    IQueryable<Hospital> IReadDbContext.Hospitales => Hospitales.AsNoTracking();
     IQueryable<Rango> IReadDbContext.Rangos => Rangos.AsNoTracking();
     IQueryable<Departamento> IReadDbContext.Departamentos => Departamentos.AsNoTracking();
     IQueryable<TipoVehiculo> IReadDbContext.TiposVehiculo => TipoVehiculos.AsNoTracking();
@@ -155,6 +160,9 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
     IQueryable<EventoUnidadInfo> IReadDbContext.EventoUnidades => EventoUnidades.AsNoTracking();
     IQueryable<EventoCiudadanoInfo> IReadDbContext.EventoCiudadanos => EventoCiudadanos.AsNoTracking();
     IQueryable<EventoVehiculoInfo> IReadDbContext.EventoVehiculos => EventoVehiculos.AsNoTracking();
+    IQueryable<SolicitudApoyo> IReadDbContext.SolicitudesApoyo => SolicitudesApoyo.AsNoTracking();
+    IQueryable<ServicioGrua> IReadDbContext.ServiciosGrua => ServiciosGrua.AsNoTracking();
+    IQueryable<EventoHistorial> IReadDbContext.EventosHistorial => EventosHistorial.AsNoTracking();
     IQueryable<Encuesta> IReadDbContext.Encuestas => Encuestas.AsNoTracking();
     IQueryable<EvaluacionCalidad> IReadDbContext.EvaluacionesCalidad => EvaluacionesCalidad.AsNoTracking();
     IQueryable<UsuarioLectura> IReadDbContext.Usuarios => Users.AsNoTracking().Select(u => new UsuarioLectura { Id = u.Id, UserName = u.UserName });

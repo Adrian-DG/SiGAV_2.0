@@ -10,5 +10,6 @@ internal sealed class NivelDenominacionConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("niveles_denominacion", Schemas.Operaciones);
         builder.ConfigureBaseEntity();
+        builder.Ignore(n => n.TipoApoyo);
     }
 }

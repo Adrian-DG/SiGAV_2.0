@@ -74,6 +74,9 @@ public class ActualizarEventoCommandHandler(
         var (vehiculos, ciudadanos) =
             await InvolucradosEvento.AgregarAsync(evento, datos.Vehiculos, datos.Ciudadanos, historico, cancellationToken);
 
+        await PrioridadEvento.AplicarAsync(db, evento, ahoraUtc, cancellationToken);
+        evento.ConfirmarDatosActualizados(ahoraUtc);
+
         if (evento.UnidadPrincipal.AgenteId != agenteId)
             evento.CambiarAgenteUnidad(unidadId, agenteId);
         // La llegada que registró el call center o "Llegué" se respeta; si seguía pendiente, la del agente

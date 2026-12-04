@@ -26,6 +26,10 @@ public static class SesionClaims
     // Sesión móvil (unidad en campo)
     public const string UnidadId = "unidadId";
     public const string Ficha = "ficha";
+    /// <summary>AreaOperativaEnum del agente (6 = PreHospitalaria): qué formularios muestra la app.</summary>
+    public const string AreaOperativa = "area";
+    /// <summary>"true" si el agente tiene acceso total (ve todos los formularios de la app).</summary>
+    public const string AccesoTotal = "accesoTotal";
 
     // Componente: segundo agente que opera la unidad (opcional)
     public const string ComponenteId = "componenteId";
@@ -33,6 +37,7 @@ public static class SesionClaims
     public const string ComponenteNombre = "componenteNombre";
     public const string ComponenteRango = "componenteRango";
     public const string ComponenteInstitucion = "componenteInstitucion";
+    public const string ComponenteAreaOperativa = "componenteArea";
 }
 
 public static class TiposSesion

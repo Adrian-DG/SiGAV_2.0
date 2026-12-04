@@ -6,7 +6,9 @@ namespace Application.Features.Operaciones.Eventos;
 /// Fila del listado. Los nombres coinciden con EventoListItem de la app móvil
 /// (Mobile/src/features/events/types.ts); de Agente en adelante son para front desk (la app los ignora).
 /// Agente/UnidadId/AgenteId: la unidad principal y quien la operaba. TotalPersonas/TotalVehiculos:
-/// todos los del evento (el principal incluido). Las fechas van en UTC (con "Z").
+/// todos los del evento (el principal incluido). SolicitandoApoyo: la unidad en campo pidió apoyo (ambulancia
+/// o grúa) y aún no se designa (no es un estado del evento); ApoyosPendientes: de qué tipos. Las fechas
+/// van en UTC (con "Z").
 /// </summary>
 public record EventoListItemViewModel(
     int Id,
@@ -24,7 +26,10 @@ public record EventoListItemViewModel(
     int TotalPersonas,
     int TotalVehiculos,
     int? UnidadId,
-    int? AgenteId);
+    int? AgenteId,
+    bool SolicitandoApoyo = false,
+    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null,
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal);
 
 public record EventoDetalleViewModel(
     int Id,
@@ -51,10 +56,22 @@ public record EventoDetalleViewModel(
     IReadOnlyList<EventoVehiculoViewModel> Vehiculos,
     IReadOnlyList<EventoCiudadanoViewModel> Ciudadanos,
     IReadOnlyList<EventoEvidenciaViewModel> Evidencias,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    IReadOnlyList<SolicitudApoyoViewModel>? SolicitudesApoyo = null,
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal,
+    bool PrioridadManual = false,
+    IReadOnlyList<ServicioGruaViewModel>? ServiciosGrua = null);
+
+/// <summary>Vehículo remolcado por la grúa de apoyo (ver RegistrarServicioGruaCommand).</summary>
+public record ServicioGruaViewModel(
+    int Id, int UnidadId, string UnidadFicha, string? Placa, string? Vehiculo, string Destino, string? Comentario, DateTime RegistradoUtc);
 
 public record EventoTipoViewModel(int Id, string Nombre, CategoriaEventoEnum Categoria);
 
+/// <summary>
+/// FechaHoraSolicitado: cuándo se pidió el apoyo (solo apoyos solicitados, p. ej. una ambulancia);
+/// FechaHoraLlegada: cuándo llegó el apoyo (la llegada de la principal es la del evento).
+/// </summary>
 public record EventoUnidadViewModel(
     int UnidadId,
     string Ficha,
@@ -63,7 +80,10 @@ public record EventoUnidadViewModel(
     string NivelDenominacion,
     RolUnidadEventoEnum Rol,
     int AgenteId,
-    string Agente);
+    string Agente,
+    DateTime? FechaHoraSolicitado = null,
+    DateTime? FechaHoraLlegada = null,
+    DateTime? FechaHoraRetirada = null);
 
 public record EventoCiudadanoViewModel(
     int Id,
@@ -79,7 +99,14 @@ public record EventoCiudadanoViewModel(
     /// <summary>Tipos atendidos a la persona (Tipos[].Id del evento); vacío = ninguno propio.</summary>
     IReadOnlyList<int> TipoEventoIds,
     /// <summary>Edad en años al momento del evento.</summary>
-    int? Edad);
+    int? Edad,
+    /// <summary>
+    /// Atención prehospitalaria (solo pacientes). null si no la hubo o si quien consulta no puede ver
+    /// datos clínicos (front desk sin el permiso prehospitalaria.ver).
+    /// </summary>
+    AtencionPrehospitalariaViewModel? Atencion = null,
+    /// <summary>Id de la nacionalidad (para que el front desk corrija los datos sin perderla).</summary>
+    int? NacionalidadId = null);
 
 /// <summary>
 /// Marca/modelo/color: el nombre del catálogo o, si no estaba en el catálogo, el texto libre.
@@ -93,7 +120,12 @@ public record EventoVehiculoViewModel(
     string? Modelo,
     string? Color,
     string Descripcion,
-    IReadOnlyList<int> TipoEventoIds);
+    IReadOnlyList<int> TipoEventoIds,
+    /// <summary>Ids de catálogo (null = no indicado o texto libre), para corregir el vehículo sin perder lo que tiene.</summary>
+    int? TipoVehiculoId = null,
+    int? MarcaId = null,
+    int? ModeloId = null,
+    int? ColorId = null);
 
 /// <summary>
 /// El archivo se descarga de GET /api/eventos/{eventoId}/evidencias/{id}/archivo (la clave interna del

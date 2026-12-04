@@ -43,6 +43,27 @@ public static class TiposNotificacion
     /// <summary>El call center asignó un evento a la unidad: queda pendiente en la app.</summary>
     public const string EventoAsignado = "evento-asignado";
 
+    /// <summary>
+    /// Se designó a la unidad (ambulancia o grúa) como apoyo de un evento: lo ve en sus eventos asignados con el rol
+    /// Apoyo solicitado y confirma su llegada desde la app.
+    /// </summary>
+    public const string ApoyoSolicitado = "apoyo-solicitado";
+
+    /// <summary>
+    /// Se designó la ambulancia o la grúa que pidió la unidad principal del evento: le avisa cuál va
+    /// en camino.
+    /// </summary>
+    public const string ApoyoDesignado = "apoyo-designado";
+
     /// <summary>Un evento asignado a la unidad se anuló antes de completarse.</summary>
     public const string EventoAnulado = "evento-anulado";
+
+    /// <summary>
+    /// El evento pasó a otra unidad (la central lo reasignó o la unidad lo entregó a la ambulancia): la que lo
+    /// tenía deja de ser la responsable. La nueva recibe <see cref="EventoAsignado"/>.
+    /// </summary>
+    public const string EventoReasignado = "evento-reasignado";
+
+    /// <summary>La central cambió la prioridad del evento.</summary>
+    public const string PrioridadCambiada = "prioridad-cambiada";
 }

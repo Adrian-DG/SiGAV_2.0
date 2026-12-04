@@ -9,6 +9,7 @@ public class EventoRepository(SiGAVContext context) : IEventoRepository
     public Task<Evento?> GetByIdAsync(int id, CancellationToken cancellationToken = default)
         => context.Eventos
             .Include(e => e.Unidades)
+            .Include(e => e.SolicitudesApoyo)
             .FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
     public Task<Evento?> GetParaEvidenciasAsync(int id, CancellationToken cancellationToken = default)

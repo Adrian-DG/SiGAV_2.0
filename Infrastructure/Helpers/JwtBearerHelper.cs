@@ -44,6 +44,8 @@ public class JwtBearerHelper(IOptions<JwtOptions> options, TimeProvider timeProv
             new(SesionClaims.NombreCompleto, identity.NombreCompleto), 
             new(SesionClaims.UnidadId, identity.UnidadId.ToString(CultureInfo.InvariantCulture)),
             new(SesionClaims.Ficha, identity.Ficha),
+            new(SesionClaims.AreaOperativa, identity.AreaOperativa.ToString(CultureInfo.InvariantCulture)),
+            new(SesionClaims.AccesoTotal, identity.AccesoTotal ? "true" : "false", ClaimValueTypes.Boolean),
         };
 
         if (identity.Componente is { } componente)
@@ -53,6 +55,7 @@ public class JwtBearerHelper(IOptions<JwtOptions> options, TimeProvider timeProv
             claims.Add(new(SesionClaims.ComponenteNombre, componente.NombreCompleto));
             claims.Add(new(SesionClaims.ComponenteRango, componente.Rango));
             claims.Add(new(SesionClaims.ComponenteInstitucion, componente.Institucion));
+            claims.Add(new(SesionClaims.ComponenteAreaOperativa, componente.AreaOperativa.ToString(CultureInfo.InvariantCulture)));
         }
 
         return BuildToken(claims, _options.Movil);

@@ -35,6 +35,7 @@ public record VehiculoEventoRequest(
 /// <summary>
 /// <see cref="VehiculoClave"/>: <see cref="VehiculoEventoRequest.Clave"/> del vehículo en que iba (null = sin vehículo).
 /// <see cref="TipoEventoIds"/>: tipos atendidos a esta persona, de entre los del evento.
+/// <see cref="Atencion"/>: atención prehospitalaria (ambulancia) de esta persona; null = no la hubo.
 /// </summary>
 public record CiudadanoEventoRequest(
     RolCiudadanoEnum Rol,
@@ -46,7 +47,8 @@ public record CiudadanoEventoRequest(
     int? NacionalidadId = null,
     string? VehiculoClave = null,
     IReadOnlyList<int>? TipoEventoIds = null,
-    int? Edad = null);
+    int? Edad = null,
+    AtencionPrehospitalariaRequest? Atencion = null);
 
 /// <summary>
 /// Registra un evento. Es idempotente por <see cref="RequestId"/>: un reenvío (cola offline de la app)
@@ -86,7 +88,7 @@ public class RegistrarEventoCommandValidator : AbstractValidator<RegistrarEvento
     // Se cargan una vez por validación (el catálogo es pequeño)
     private IReadOnlyList<PrefijoPlacaItemViewModel>? _prefijos;
 
-    public RegistrarEventoCommandValidator(IReadDbContext db, ICurrentUserService currentUser)
+    public RegistrarEventoCommandValidator(IReadDbContext db, ICurrentUserService currentUser, TimeProvider timeProvider)
     {
         var esWeb = EventoAcceso.EsWeb(currentUser);
 
@@ -158,6 +160,11 @@ public class RegistrarEventoCommandValidator : AbstractValidator<RegistrarEvento
             c.RuleFor(x => x.Edad)
                 .InclusiveBetween(0, DatosPersona.EdadMaxima)
                 .WithMessage($"La edad debe estar entre 0 y {DatosPersona.EdadMaxima} años.");
+
+            // Atención prehospitalaria: cualquier rol (el conductor o peatón herido también es paciente)
+            c.RuleFor(x => x.Atencion!)
+                .SetValidator(new AtencionPrehospitalariaRequestValidator(db, timeProvider))
+                .When(x => x.Atencion is not null);
         });
 
         // ---- Personas: en qué vehículo iban
@@ -279,6 +286,9 @@ public class RegistrarEventoCommandHandler(
         // Vehículos primero: las personas se asocian a ellos por su clave
         var (vehiculosCreados, ciudadanosCreados) =
             await InvolucradosEvento.AgregarAsync(evento, request.Vehiculos, request.Ciudadanos, historico, cancellationToken);
+
+        await PrioridadEvento.AplicarAsync(db, evento, ahoraUtc, cancellationToken);
+        evento.ConfirmarRegistro(ahoraUtc);
 
         // Reportado ya atendido (p. ej. desde la cola offline): se aplican llegada y cierre
         if (request.FechaHoraLlegadaUtc is { } llegada)
