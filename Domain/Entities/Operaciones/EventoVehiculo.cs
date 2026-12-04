@@ -47,5 +47,17 @@ public class EventoVehiculoInfo
         };
     }
 
+    /// <summary>La central corrige los datos del vehículo (p. ej. la placa mal escrita).</summary>
+    internal void Corregir(DatosVehiculo datos, Vehiculo? vehiculoHistorico)
+    {
+        ArgumentNullException.ThrowIfNull(datos);
+        if (vehiculoHistorico is not null && vehiculoHistorico.Placa != datos.Placa)
+            throw new DomainException("El vehículo histórico no corresponde a la placa registrada.");
+
+        Datos = datos with { };
+        VehiculoHistorico = vehiculoHistorico;
+        VehiculoHistoricoId = vehiculoHistorico is { Id: > 0 } ? vehiculoHistorico.Id : null;
+    }
+
     internal void AgregarTipo(EventoTipoEvento tipo) => _tipos.Add(tipo);
 }

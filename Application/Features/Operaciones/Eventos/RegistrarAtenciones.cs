@@ -11,7 +11,9 @@ namespace Application.Features.Operaciones.Eventos;
 
 /// <summary>
 /// Persona atendida por la ambulancia y su atención. Si ya está en el evento (por la clave de la
-/// atención, o por identificación o nombre) se le registra la atención; si no, se agrega con rol Paciente.
+/// atención, por <see cref="CiudadanoId"/> (la persona del evento, p. ej. un herido sin identificar), o por
+/// identificación o nombre) se le registra la atención; si no, ocupa el lugar de un paciente desconocido aún sin
+/// atención o se agrega con rol Paciente.
 /// </summary>
 public record AtencionPacienteRequest(
     AtencionPrehospitalariaRequest Atencion,
@@ -21,7 +23,8 @@ public record AtencionPacienteRequest(
     SexoEnum Sexo = SexoEnum.NONE,
     string? Telefono = null,
     int? NacionalidadId = null,
-    int? Edad = null);
+    int? Edad = null,
+    int? CiudadanoId = null);
 
 /// <summary>
 /// App: la ambulancia registra la atención prehospitalaria de sus pacientes en un evento en que
@@ -46,6 +49,9 @@ public class RegistrarAtencionesCommandValidator : AbstractValidator<RegistrarAt
             .WithMessage($"No se pueden registrar más de {Evento.MaxCiudadanos} personas en un evento.")
             .Must(p => p is null || p.Select(x => x.Atencion?.RequestId).Distinct().Count() == p.Count)
             .WithMessage("Hay atenciones con la misma clave (requestId).");
+        RuleFor(x => x.Pacientes)
+            .Must(p => p is null || p.Where(x => x.CiudadanoId is not null).GroupBy(x => x.CiudadanoId).All(g => g.Count() == 1))
+            .WithMessage("Hay dos atenciones para la misma persona del evento.");
 
         RuleForEach(x => x.Pacientes).ChildRules(p =>
         {
@@ -92,7 +98,7 @@ public class RegistrarAtencionesCommandHandler(
         {
             var persona = new DatosPersona(p.Identificacion, p.Nombre, p.Apellido, p.Sexo, p.Telefono, p.NacionalidadId, p.Edad);
             var ciudadano = await InvolucradosEvento.CiudadanoHistoricoAsync(historico, persona, evento.FechaHoraReporteUtc, cancellationToken);
-            personas.Add(evento.RegistrarAtencion(persona, p.Atencion.ToDominio(), ciudadano));
+            personas.Add(evento.RegistrarAtencion(persona, p.Atencion.ToDominio(), ciudadano, eventoCiudadanoId: p.CiudadanoId));
         }
 
         await uow.SaveChangesAsync(cancellationToken);

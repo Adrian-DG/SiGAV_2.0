@@ -66,6 +66,7 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     private readonly List<EventoEvidencia> _evidencias = new();
     private readonly List<EventoTipoEvento> _tipos = new();
     private readonly List<SolicitudApoyo> _solicitudesApoyo = new();
+    private readonly List<ServicioGrua> _serviciosGrua = new();
     private readonly List<EventoHistorial> _historial = new();
 
     /// <summary>
@@ -81,6 +82,9 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
     /// <summary>Pedidos de apoyo (ambulancia o grúa) de la unidad en campo (ver <see cref="SolicitarApoyo"/>).</summary>
     public IReadOnlyCollection<SolicitudApoyo> SolicitudesApoyo => _solicitudesApoyo.AsReadOnly();
+
+    /// <summary>Vehículos remolcados por la grúa de apoyo. No se cargan con el evento: aquí solo los que agregó esta operación.</summary>
+    public IReadOnlyCollection<ServicioGrua> ServiciosGrua => _serviciosGrua.AsReadOnly();
 
     /// <summary>
     /// Historial del evento (historico.eventos_historial). Al modificar un evento no se carga: aquí solo están las
@@ -551,6 +555,34 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     }
 
     /// <summary>
+    /// La grúa de apoyo registra el vehículo que remolcó y a dónde lo llevó. Registrarlo implica que llegó: si
+    /// era un apoyo solicitado, se confirma su llegada. Se admite con el evento completado. La idempotencia
+    /// (requestId) la comprueba la aplicación: los servicios no se cargan con el evento.
+    /// </summary>
+    public ServicioGrua RegistrarServicioGrua(
+        int unidadId, string? placa, string? vehiculo, string destino, string? comentario, DateTime ahoraUtc, Guid? requestId = null)
+    {
+        AsegurarActivo();
+        var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId)
+            ?? throw new DomainException("La unidad no participa en este evento.");
+        if (participacion.Rol == RolUnidadEventoEnum.Principal)
+            throw new DomainException("El servicio de grúa lo registra la grúa de apoyo.");
+        if (participacion.Rol == RolUnidadEventoEnum.ApoyoSolicitado)
+            ConfirmarLlegadaApoyo(unidadId, ahoraUtc);
+
+        var servicio = ServicioGrua.Crear(unidadId, participacion.AgenteId, placa, vehiculo, destino, comentario, ahoraUtc, requestId);
+        _serviciosGrua.Add(servicio);
+        AgregarHistorial(AccionHistorialEventoEnum.ServicioGrua, ahoraUtc, unidadId, datos: new
+        {
+            placa = servicio.Placa,
+            vehiculo = servicio.Vehiculo,
+            destino = servicio.Destino,
+            comentario = servicio.Comentario
+        });
+        return servicio;
+    }
+
+    /// <summary>
     /// Cambia el agente que atiende el evento por parte de la unidad (p. ej. el componente se queda
     /// en el lugar mientras el otro agente va a otro evento). Un evento completado ya no cambia.
     /// </summary>
@@ -658,21 +690,28 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     /// La ambulancia registra (o actualiza) la atención prehospitalaria de una persona del evento sin
     /// tocar el resto: es lo que puede hacer una unidad de apoyo, que no completa el evento. La persona
     /// se busca por la clave de la atención y luego por identificación o nombre; si no está, se agrega
-    /// sin vehículo con <paramref name="rolNuevo"/>. Se admite en eventos completados (la ambulancia
+    /// sin vehículo con <paramref name="rolNuevo"/>. <paramref name="eventoCiudadanoId"/> indica la persona del evento (p. ej.
+    /// uno de los heridos sin identificar del reporte rápido); sin indicarla y sin coincidencia, se usa el primer
+    /// paciente desconocido aún sin atención en vez de agregar otro. Se admite en eventos completados (la ambulancia
     /// suele terminar el registro al entregar al paciente, después del cierre de la unidad principal).
     /// </summary>
     public EventoCiudadanoInfo RegistrarAtencion(
         DatosPersona persona,
         AtencionPrehospitalaria atencion,
         Ciudadano? ciudadano = null,
-        RolCiudadanoEnum rolNuevo = RolCiudadanoEnum.Paciente)
+        RolCiudadanoEnum rolNuevo = RolCiudadanoEnum.Paciente,
+        int? eventoCiudadanoId = null)
     {
         AsegurarActivo();
         ArgumentNullException.ThrowIfNull(persona);
         ArgumentNullException.ThrowIfNull(atencion);
 
-        var existente = _ciudadanos.FirstOrDefault(c => atencion.RequestId is { } clave && c.Atencion?.RequestId == clave)
-            ?? _ciudadanos.FirstOrDefault(c => c.EsLaMismaPersona(persona));
+        var existente = _ciudadanos.FirstOrDefault(c => atencion.RequestId is { } clave && c.Atencion?.RequestId == clave);
+        if (existente is null && eventoCiudadanoId is { } indicadoId)
+            existente = _ciudadanos.FirstOrDefault(c => c.Id == indicadoId)
+                ?? throw new DomainException("La persona indicada no está registrada en este evento.");
+        existente ??= _ciudadanos.FirstOrDefault(c => c.EsLaMismaPersona(persona))
+            ?? _ciudadanos.FirstOrDefault(c => c.Persona.EsDesconocida && c.Atencion is null && c.Rol == RolCiudadanoEnum.Paciente);
         if (existente is null)
         {
             var nueva = AgregarCiudadano(rolNuevo, persona, ciudadano: ciudadano, atencion: atencion);
@@ -693,6 +732,119 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         existente.RegistrarAtencion(atencion);
         HistorialAtencion(existente, atencion, agregada: false);
         return existente;
+    }
+
+    // ---------------------------------------------------------------- Correcciones de la central
+
+    /// <summary>
+    /// La central corrige los datos de una persona del evento (identificación, nombre, teléfono...), con
+    /// motivo; también con el evento completado. El rol, el vehículo y la atención no cambian. En el
+    /// historial queda cada campo con su valor anterior y el nuevo; <paramref name="describir"/> da el
+    /// nombre de un catálogo (campo, id) para guardarlo legible. Devuelve false si no cambió nada.
+    /// Requiere las personas cargadas.
+    /// </summary>
+    public bool CorregirPersona(
+        int eventoCiudadanoId,
+        DatosPersona persona,
+        Ciudadano? ciudadano,
+        string motivo,
+        DateTime ahoraUtc,
+        Func<string, int?, string?>? describir = null)
+    {
+        AsegurarActivo();
+        ArgumentNullException.ThrowIfNull(persona);
+        AsegurarMotivo(motivo, "la corrección");
+
+        var participacion = _ciudadanos.FirstOrDefault(c => c.Id == eventoCiudadanoId)
+            ?? throw new DomainException("La persona indicada no está registrada en este evento.");
+        if (persona.Identificacion is { } identificacion
+            && _ciudadanos.Any(c => c != participacion && c.Persona.Identificacion == identificacion))
+            throw new DomainException($"La persona '{identificacion}' ya está registrada en el evento.");
+
+        var antes = participacion.Persona;
+        var cambios = Cambios(describir,
+            ("identificacion", antes.Identificacion, persona.Identificacion, null),
+            ("nombre", antes.Nombre, persona.Nombre, null),
+            ("apellido", antes.Apellido, persona.Apellido, null),
+            ("sexo", antes.Sexo, persona.Sexo, null),
+            ("telefono", antes.Telefono, persona.Telefono, null),
+            ("nacionalidad", antes.NacionalidadId, persona.NacionalidadId, "nacionalidad"),
+            ("edad", antes.Edad, persona.Edad, null));
+        if (cambios.Count == 0) return false;
+
+        participacion.Actualizar(participacion.Rol, persona, participacion.Vehiculo, ciudadano);
+        AgregarHistorial(AccionHistorialEventoEnum.Correccion, ahoraUtc, motivo: motivo, datos: new
+        {
+            entidad = "persona",
+            eventoCiudadanoId,
+            rol = participacion.Rol,
+            cambios
+        });
+        return true;
+    }
+
+    /// <summary>
+    /// La central corrige los datos de un vehículo del evento (placa, tipo, marca, modelo, color), con
+    /// motivo; igual que <see cref="CorregirPersona"/>. Requiere los vehículos cargados.
+    /// </summary>
+    public bool CorregirVehiculo(
+        int eventoVehiculoId,
+        DatosVehiculo datos,
+        Vehiculo? vehiculoHistorico,
+        string motivo,
+        DateTime ahoraUtc,
+        Func<string, int?, string?>? describir = null)
+    {
+        AsegurarActivo();
+        ArgumentNullException.ThrowIfNull(datos);
+        AsegurarMotivo(motivo, "la corrección");
+
+        var vehiculo = _vehiculos.FirstOrDefault(v => v.Id == eventoVehiculoId)
+            ?? throw new DomainException("El vehículo indicado no está registrado en este evento.");
+
+        var antes = vehiculo.Datos;
+        var cambios = Cambios(describir,
+            ("placa", antes.Placa, datos.Placa, null),
+            ("tipoVehiculo", antes.TipoVehiculoId, datos.TipoVehiculoId, "tipoVehiculo"),
+            ("marca", antes.MarcaId, datos.MarcaId, "marca"),
+            ("modelo", antes.ModeloId, datos.ModeloId, "modelo"),
+            ("color", antes.ColorId, datos.ColorId, "color"),
+            ("marcaTexto", antes.MarcaTexto, datos.MarcaTexto, null),
+            ("modeloTexto", antes.ModeloTexto, datos.ModeloTexto, null),
+            ("colorTexto", antes.ColorTexto, datos.ColorTexto, null));
+        if (cambios.Count == 0) return false;
+
+        vehiculo.Corregir(datos, vehiculoHistorico);
+        AgregarHistorial(AccionHistorialEventoEnum.Correccion, ahoraUtc, motivo: motivo, datos: new
+        {
+            entidad = "vehiculo",
+            eventoVehiculoId,
+            cambios
+        });
+        return true;
+    }
+
+    /// <summary>Un cambio de un campo en una corrección, legible (los catálogos con su nombre).</summary>
+    private sealed record CambioCampo(string Campo, object? Antes, object? Despues);
+
+    private static List<CambioCampo> Cambios(
+        Func<string, int?, string?>? describir,
+        params (string Campo, object? Antes, object? Despues, string? Catalogo)[] campos)
+    {
+        var cambios = new List<CambioCampo>();
+        foreach (var (campo, antes, despues, catalogo) in campos)
+        {
+            if (Equals(antes, despues)) continue;
+            cambios.Add(catalogo is not null && describir is not null
+                ? new CambioCampo(campo, describir(catalogo, (int?)antes) ?? antes, describir(catalogo, (int?)despues) ?? despues)
+                : new CambioCampo(campo, antes, despues));
+        }
+        return cambios;
+    }
+
+    private static void AsegurarMotivo(string? motivo, string que)
+    {
+        if (string.IsNullOrWhiteSpace(motivo)) throw new DomainException($"Indique el motivo de {que}.");
     }
 
     /// <summary>

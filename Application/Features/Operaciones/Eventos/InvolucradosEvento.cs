@@ -131,7 +131,7 @@ internal static class InvolucradosEvento
     }
 
     /// <summary>Igual que <see cref="CiudadanoHistoricoAsync"/>, por placa.</summary>
-    private static async Task<Vehiculo?> VehiculoHistoricoAsync(
+    internal static async Task<Vehiculo?> VehiculoHistoricoAsync(
         IHistoricoRepository historico, DatosVehiculo datos, DateTime fechaEventoUtc, CancellationToken cancellationToken)
     {
         if (datos.Placa is not { } placa) return null;

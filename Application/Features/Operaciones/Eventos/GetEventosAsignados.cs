@@ -32,9 +32,11 @@ public record EventoAsignadoViewModel(
     DateTime? FechaHoraSolicitadoApoyo = null,
     DateTime? FechaHoraLlegadaApoyo = null,
     TipoApoyoEnum? TipoApoyo = null,
-    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null);
+    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null,
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal);
 
-// Query (app): eventos pendientes o en curso de la unidad de la sesión, más antiguos primero. Un apoyo
+// Query (app): eventos sin completar de la unidad de la sesión, los de mayor prioridad primero y, dentro de
+// cada prioridad, los más antiguos. Un apoyo
 // solicitado (ambulancia o grúa) lo sigue viendo hasta retirarse, aunque la principal ya lo haya completado
 // (como máximo VentanaApoyoTrasCompletar): aún debe registrar la atención.
 public record GetEventosAsignadosQuery : IRequest<IReadOnlyList<EventoAsignadoViewModel>>;
@@ -54,11 +56,13 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
             .Where(u => u.UnidadId == unidadId && u.Evento!.IsActive && u.RetiradaUtc == null)
             .Where(u => u.Evento!.Estado != EstadoEventoEnum.Completado
                 || (u.SolicitadoUtc != null && u.Evento.FechaHoraCompletadoUtc >= desdeCompletado))
-            .OrderBy(u => u.Evento!.FechaHoraReporteUtc)
+            .OrderByDescending(u => u.Evento!.Prioridad)
+            .ThenBy(u => u.Evento!.FechaHoraReporteUtc)
             .Select(u => new
             {
                 u.Evento!.Id,
                 u.Evento.Estado,
+                u.Evento.Prioridad,
                 u.Evento.CanalReporte,
                 Tipos = u.Evento.Tipos.Select(t => new { t.TipoEvento!.Nombre, t.TipoEvento.Categoria }).ToList(),
                 u.Evento.Ubicacion.Latitud,
@@ -90,7 +94,8 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                     : f.EsAmbulancia ? TipoApoyoEnum.Ambulancia
                     : f.EsGrua ? TipoApoyoEnum.Grua
                     : null,
-                f.Pendientes.Distinct().Order().ToList()))
+                f.Pendientes.Distinct().Order().ToList(),
+                f.Prioridad))
             .ToList();
     }
 }

@@ -57,4 +57,13 @@ public static class TiposNotificacion
 
     /// <summary>Un evento asignado a la unidad se anuló antes de completarse.</summary>
     public const string EventoAnulado = "evento-anulado";
+
+    /// <summary>
+    /// El evento pasó a otra unidad (la central lo reasignó o la unidad lo entregó a la ambulancia): la que lo
+    /// tenía deja de ser la responsable. La nueva recibe <see cref="EventoAsignado"/>.
+    /// </summary>
+    public const string EventoReasignado = "evento-reasignado";
+
+    /// <summary>La central cambió la prioridad del evento.</summary>
+    public const string PrioridadCambiada = "prioridad-cambiada";
 }

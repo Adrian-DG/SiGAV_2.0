@@ -28,7 +28,8 @@ public record EventoListItemViewModel(
     int? UnidadId,
     int? AgenteId,
     bool SolicitandoApoyo = false,
-    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null);
+    IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null,
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal);
 
 public record EventoDetalleViewModel(
     int Id,
@@ -56,7 +57,14 @@ public record EventoDetalleViewModel(
     IReadOnlyList<EventoCiudadanoViewModel> Ciudadanos,
     IReadOnlyList<EventoEvidenciaViewModel> Evidencias,
     DateTime CreatedAt,
-    IReadOnlyList<SolicitudApoyoViewModel>? SolicitudesApoyo = null);
+    IReadOnlyList<SolicitudApoyoViewModel>? SolicitudesApoyo = null,
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal,
+    bool PrioridadManual = false,
+    IReadOnlyList<ServicioGruaViewModel>? ServiciosGrua = null);
+
+/// <summary>Vehículo remolcado por la grúa de apoyo (ver RegistrarServicioGruaCommand).</summary>
+public record ServicioGruaViewModel(
+    int Id, int UnidadId, string UnidadFicha, string? Placa, string? Vehiculo, string Destino, string? Comentario, DateTime RegistradoUtc);
 
 public record EventoTipoViewModel(int Id, string Nombre, CategoriaEventoEnum Categoria);
 

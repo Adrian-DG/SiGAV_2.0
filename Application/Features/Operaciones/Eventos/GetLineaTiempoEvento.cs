@@ -54,7 +54,8 @@ public record IndicadorTiempoViewModel(
 
 /// <summary>
 /// Un momento del evento, en orden. <see cref="Tipo"/>: reportado, registrado, llegada, apoyoSolicitado,
-/// apoyoDesignado, apoyoLlegada, apoyoRetirado, evidencia, completado.
+/// apoyoDesignado, apoyoLlegada, apoyoRetirado, evidencia, completado y, del historial, enEspera, reanudado,
+/// reasignado, traspasado, prioridad, servicioGrua, correccion y anulado.
 /// <see cref="Aproximado"/>: la hora no se registró como tal y se toma de otra (p. ej. la asignación =
 /// cuando se guardó). <see cref="Menor"/>: detalle que la vista puede plegar (evidencias).
 /// <see cref="MinutosDesdeAnterior"/>: desde el momento anterior que no es menor.
@@ -81,8 +82,8 @@ public record LineaTiempoEventoViewModel(
 
 /// <summary>
 /// Línea de tiempo del evento: sus momentos (reporte, llegada, apoyos, cierre) y los tiempos entre
-/// ellos frente a las metas. Se arma con las horas que ya guarda el evento; los cambios de estado y de
-/// unidad se sumarán cuando exista el historial. Solo front desk.
+/// ellos frente a las metas. Se arma con las horas que guarda el evento más lo que solo guarda su
+/// historial: esperas de apoyo, reasignaciones, prioridad, grúa, correcciones y anulación. Solo front desk.
 /// </summary>
 public record GetLineaTiempoEventoQuery(int EventoId) : IRequest<LineaTiempoEventoViewModel>;
 
@@ -105,14 +106,33 @@ public class GetLineaTiempoEventoQueryHandler(
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("El evento", request.EventoId);
 
-        return LineaTiempoEvento.Armar(evento, timeProvider.GetUtcNow().UtcDateTime, metasLlegada.Value, metasApoyo.Value);
+        // Lo que solo guarda el historial: esperas, reasignaciones, prioridad, grúa, correcciones y anulación
+        var acciones = LineaTiempoEvento.AccionesDelHistorial;
+        var lineas = await db.EventosHistorial
+            .Where(h => h.EventoId == evento.Id && acciones.Contains(h.Accion))
+            .OrderBy(h => h.FechaUtc).ThenBy(h => h.Id)
+            .ToListAsync(cancellationToken);
+        var nombres = await HistorialEvento.NombresAsync(db, lineas, cancellationToken);
+        var historial = lineas.Select(h => HistorialEvento.Describir(h, nombres)).ToList();
+
+        return LineaTiempoEvento.Armar(evento, timeProvider.GetUtcNow().UtcDateTime, metasLlegada.Value, metasApoyo.Value, historial);
     }
 }
 
 /// <summary>Arma la línea de tiempo a partir del evento cargado (sin base de datos, para poder probarlo).</summary>
 public static class LineaTiempoEvento
 {
-    public static LineaTiempoEventoViewModel Armar(Evento evento, DateTime ahoraUtc, MetasLlegadaOptions metasLlegada, MetasApoyoOptions metasApoyo)
+    /// <summary>Acciones del historial que se suman a la línea de tiempo (las demás ya salen de las horas del evento).</summary>
+    public static readonly AccionHistorialEventoEnum[] AccionesDelHistorial =
+    [
+        AccionHistorialEventoEnum.EstadoCambiado, AccionHistorialEventoEnum.PrioridadCambiada, AccionHistorialEventoEnum.Reasignado,
+        AccionHistorialEventoEnum.Traspasado, AccionHistorialEventoEnum.ServicioGrua, AccionHistorialEventoEnum.Correccion,
+        AccionHistorialEventoEnum.Anulado
+    ];
+
+    public static LineaTiempoEventoViewModel Armar(
+        Evento evento, DateTime ahoraUtc, MetasLlegadaOptions metasLlegada, MetasApoyoOptions metasApoyo,
+        IReadOnlyList<HistorialEventoViewModel>? historial = null)
     {
         var principal = evento.Unidades.FirstOrDefault(u => u.Rol == RolUnidadEventoEnum.Principal);
         var despachado = TiemposRespuesta.EsDespachado(evento.CanalReporte);
@@ -158,6 +178,39 @@ public static class LineaTiempoEvento
 
         foreach (var ev in evento.Evidencias)
             Hito("evidencia", ev.RegistradaUtc, NombreEvidencia(ev.Tipo), null, menor: true);
+
+        // Del historial (eventos registrados antes de que existiera no lo tienen)
+        foreach (var h in historial ?? [])
+        {
+            switch (h.Accion)
+            {
+                case AccionHistorialEventoEnum.EstadoCambiado when HistorialEvento.Cadena(h.Datos, "nuevo") == "enEsperaApoyo":
+                    Hito("enEspera", h.FechaUtc, "En espera de apoyo", "La unidad da seguridad en el lugar", h.UnidadFicha);
+                    break;
+                case AccionHistorialEventoEnum.EstadoCambiado when HistorialEvento.Cadena(h.Datos, "anterior") == "enEsperaApoyo"
+                                                                && HistorialEvento.Cadena(h.Datos, "nuevo") == "enCurso":
+                    // Si fue por la llegada del apoyo, ese momento ya está: este es un detalle
+                    Hito("reanudado", h.FechaUtc, "Atención reanudada", h.Motivo, h.UnidadFicha, menor: h.Motivo is null);
+                    break;
+                case AccionHistorialEventoEnum.Reasignado:
+                case AccionHistorialEventoEnum.Traspasado:
+                    Hito(h.Accion == AccionHistorialEventoEnum.Reasignado ? "reasignado" : "traspasado", h.FechaUtc, h.Titulo,
+                        h.Motivo ?? h.Detalle, h.UnidadFicha);
+                    break;
+                case AccionHistorialEventoEnum.PrioridadCambiada:
+                    Hito("prioridad", h.FechaUtc, h.Titulo, h.Motivo ?? h.Detalle, menor: h.Origen != OrigenCambioEnum.Web);
+                    break;
+                case AccionHistorialEventoEnum.ServicioGrua:
+                    Hito("servicioGrua", h.FechaUtc, h.Titulo, h.Detalle, h.UnidadFicha, TipoApoyoEnum.Grua);
+                    break;
+                case AccionHistorialEventoEnum.Correccion:
+                    Hito("correccion", h.FechaUtc, h.Titulo, h.Motivo, menor: true);
+                    break;
+                case AccionHistorialEventoEnum.Anulado:
+                    Hito("anulado", h.FechaUtc, "Anulado", h.Motivo);
+                    break;
+            }
+        }
 
         if (evento.FechaHoraCompletadoUtc is { } completado)
             Hito("completado", completado, "Completado", evento.TipoCierre?.Nombre, principal?.Unidad?.Ficha);
@@ -221,10 +274,39 @@ public static class LineaTiempoEvento
                 unidad?.LlegadaUtc, metasApoyo.LlegadaPara(tipo), abierto && unidad?.RetiradaUtc is null));
         }
 
+        // Tiempo en espera de apoyo (suma de los tramos; el último sigue contando si no terminó)
+        if (Esperas(historial, evento.FechaHoraCompletadoUtc) is { Count: > 0 } esperas)
+        {
+            var abierta = esperas[^1].Hasta is null;
+            var minutos = Redondear(esperas.Sum(e => Math.Max(0, ((e.Hasta ?? ahoraUtc) - e.Desde).TotalMinutes)));
+            indicadores.Add(new IndicadorTiempoViewModel("espera", "En espera de apoyo", esperas[0].Desde,
+                abierta ? null : esperas[^1].Hasta, minutos, null, EstadoTiempoEnum.SinMeta));
+        }
+
         indicadores.Add(Indicador("total", "Duración total", evento.FechaHoraReporteUtc, evento.FechaHoraCompletadoUtc, null, abierto));
 
         return new LineaTiempoEventoViewModel(
             evento.Id, evento.Estado, evento.IsActive, evento.CanalReporte, ahoraUtc, indicadores, ordenados);
+    }
+
+    /// <summary>Tramos en espera de apoyo según los cambios de estado del historial.</summary>
+    private static List<(DateTime Desde, DateTime? Hasta)> Esperas(IReadOnlyList<HistorialEventoViewModel>? historial, DateTime? completadoUtc)
+    {
+        var tramos = new List<(DateTime Desde, DateTime? Hasta)>();
+        DateTime? desde = null;
+        foreach (var h in (historial ?? []).Where(h => h.Accion == AccionHistorialEventoEnum.EstadoCambiado))
+        {
+            var nuevo = HistorialEvento.Cadena(h.Datos, "nuevo");
+            if (nuevo == "enEsperaApoyo") desde ??= h.FechaUtc;
+            else if (desde is { } d)
+            {
+                tramos.Add((d, h.FechaUtc));
+                desde = null;
+            }
+        }
+        // Completado en espera: el tramo termina con el cierre
+        if (desde is { } abierta) tramos.Add((abierta, completadoUtc));
+        return tramos;
     }
 
     private static double Redondear(double minutos) => Math.Round(minutos, 1);
@@ -241,7 +323,7 @@ public static class LineaTiempoEvento
         _ => canal.ToString()
     };
 
-    private static string NombreEvidencia(TipoEvidenciaEnum tipo) => tipo switch
+    internal static string NombreEvidencia(TipoEvidenciaEnum tipo) => tipo switch
     {
         TipoEvidenciaEnum.FotoPlaca => "Foto de la placa",
         TipoEvidenciaEnum.FotoCedula => "Foto de la cédula",

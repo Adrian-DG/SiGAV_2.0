@@ -28,6 +28,7 @@ public record GetEventosQuery(
     int? TramoId = null,
     string? Ciudadano = null,
     bool SolicitandoApoyo = false,
+    PrioridadEventoEnum? Prioridad = null,
     int Page = 1,
     int Size = 20) : IRequest<PagedResult<EventoListItemViewModel>>, IPagedQuery;
 
@@ -38,6 +39,7 @@ public class GetEventosQueryValidator : PagedQueryValidator<GetEventosQuery>
     public GetEventosQueryValidator()
     {
         RuleFor(x => x.Estado).IsInEnum().When(x => x.Estado.HasValue).WithMessage("El estado no es válido.");
+        RuleFor(x => x.Prioridad).IsInEnum().When(x => x.Prioridad.HasValue).WithMessage("La prioridad no es válida.");
         RuleFor(x => x.Desde)
             .Must((q, desde) => desde is null || q.Hasta is null || desde <= q.Hasta)
             .WithMessage("La fecha inicial no puede ser posterior a la final.");
@@ -59,6 +61,7 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         var query = db.Eventos;
         if (!incluirAnulados) query = query.Where(e => e.IsActive);
         if (request.Estado is { } estado) query = query.Where(e => e.Estado == estado);
+        if (request.Prioridad is { } prioridad) query = query.Where(e => e.Prioridad == prioridad);
         if (request.Desde is { } desde)
         {
             var desdeUtc = ZonaHorariaOperativa.InicioDelDiaUtc(desde);
@@ -121,7 +124,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                 e.Vehiculos.OrderBy(v => v.Id).Select(v => v.Datos).FirstOrDefault(),
                 e.Ciudadanos.Count(),
                 e.Vehiculos.Count(),
-                e.SolicitudesApoyo.Where(s => s.AtendidaUtc == null).Select(s => s.Tipo).ToList()))
+                e.SolicitudesApoyo.Where(s => s.AtendidaUtc == null).Select(s => s.Tipo).ToList(),
+                e.Prioridad))
             .ToPagedResultAsync(request.Page, request.Size, cancellationToken);
 
         var catalogo = await CatalogoVehiculo.CargarAsync(db, pagina.Items.Select(f => f.Vehiculo), cancellationToken);
@@ -144,7 +148,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                 f.Principal?.UnidadId,
                 f.Principal?.AgenteId,
                 f.Estado != EstadoEventoEnum.Completado && f.ApoyosPendientes.Count > 0,
-                f.Estado != EstadoEventoEnum.Completado ? f.ApoyosPendientes.Distinct().Order().ToList() : []))
+                f.Estado != EstadoEventoEnum.Completado ? f.ApoyosPendientes.Distinct().Order().ToList() : [],
+                f.Prioridad))
             .ToList();
 
         return new PagedResult<EventoListItemViewModel>(items, pagina.Page, pagina.Size, pagina.TotalCount);
@@ -187,7 +192,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         DatosVehiculo? Vehiculo,
         int TotalPersonas,
         int TotalVehiculos,
-        List<TipoApoyoEnum> ApoyosPendientes);
+        List<TipoApoyoEnum> ApoyosPendientes,
+        PrioridadEventoEnum Prioridad);
 }
 
 // Query: detalle. Para la app, un evento de otra unidad responde 404 (no se revela que existe).
@@ -245,6 +251,14 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
             : await db.Agentes
                 .Where(a => personalIds.Contains(a.Id))
                 .ToDictionaryAsync(a => a.Id, a => a.Nombre + " " + a.Apellido, cancellationToken);
+
+        var serviciosGrua = await db.ServiciosGrua
+            .Where(s => s.EventoId == evento.Id)
+            .OrderBy(s => s.RegistradoUtc)
+            .Select(s => new ServicioGruaViewModel(
+                s.Id, s.UnidadId, db.Unidades.Where(u => u.Id == s.UnidadId).Select(u => u.Ficha).FirstOrDefault() ?? string.Empty,
+                s.Placa, s.Vehiculo, s.Destino, s.Comentario, s.RegistradoUtc))
+            .ToListAsync(cancellationToken);
 
         var solicitanteIds = evento.SolicitudesApoyo.Select(s => s.AgenteId).Distinct().ToList();
         var solicitantes = solicitanteIds.Count == 0
@@ -333,6 +347,9 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                     s.CantidadPacientes,
                     s.Comentario,
                     s.AtendidaUtc))
-                .ToList());
+                .ToList(),
+            evento.Prioridad,
+            evento.PrioridadManual,
+            serviciosGrua);
     }
 }

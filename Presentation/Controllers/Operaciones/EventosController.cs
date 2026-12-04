@@ -61,6 +61,16 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
         => Ok(await Mediator.Send(new GetLineaTiempoEventoQuery(id), cancellationToken));
 
     /// <summary>
+    /// Histórico del evento: cada cambio con quién lo hizo (usuario o agente), desde dónde (app o web), cuándo y
+    /// el motivo; las correcciones, con el valor anterior y el nuevo. tipo: 0 todo, 1 correcciones, 2 estados,
+    /// 3 unidades y apoyos.
+    /// </summary>
+    [RequierePermiso(Permisos.EventosHistorial)]
+    [HttpGet("{id:int}/historial")]
+    public async Task<IActionResult> Historial([FromRoute] int id, [FromQuery] FiltroHistorialEventoEnum tipo, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new GetHistorialEventoQuery(id, tipo), cancellationToken));
+
+    /// <summary>
     /// Formulario de asistencia (APVI-FOR-003) del evento, en PDF para imprimir o archivar. Solo front
     /// desk con permiso de eventos: incluye cédulas, teléfonos y firmas de los ciudadanos.
     /// </summary>
@@ -175,6 +185,66 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
         return NoContent();
     }
 
+    /// <summary>
+    /// La unidad principal da seguridad mientras llega el apoyo que pidió (En curso → En espera de apoyo).
+    /// 409 si no hay una grúa o ambulancia pedida o en camino. Vuelve a en curso al llegar el apoyo.
+    /// </summary>
+    [HttpPatch("{id:int}/en-espera")]
+    public async Task<IActionResult> MarcarEnEspera([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(new MarcarEnEsperaApoyoCommand(id), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>La unidad principal retoma la atención sin esperar el apoyo (En espera de apoyo → En curso).</summary>
+    [HttpPatch("{id:int}/reanudar")]
+    public async Task<IActionResult> Reanudar([FromRoute] int id, [FromBody] MotivoRequest? request, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(new ReanudarAtencionCommand(id, request?.Motivo), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// La unidad principal entrega el evento a un apoyo que ya llegó (p. ej. la ambulancia), que pasa a ser la
+    /// principal y lo cierra; la que entrega queda como apoyo retirado. 409 si la unidad no está en el lugar.
+    /// </summary>
+    [HttpPatch("{id:int}/traspasar")]
+    public async Task<IActionResult> Traspasar([FromRoute] int id, [FromBody] TraspasarRequest request, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new TraspasarEventoCommand(id, request.UnidadId), cancellationToken));
+
+    /// <summary>
+    /// La central pasa el evento a otra unidad (motivo obligatorio). La nueva necesita sesión en la app y un
+    /// agente libre, salvo que ya participe; si no está en el lugar, el evento vuelve a pendiente. Ambas
+    /// unidades reciben el aviso.
+    /// </summary>
+    [RequierePermiso(Permisos.EventosAsignar)]
+    [HttpPatch("{id:int}/reasignar")]
+    public async Task<IActionResult> Reasignar([FromRoute] int id, [FromBody] ReasignarRequest request, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new ReasignarEventoCommand(id, request.UnidadId, request.Motivo, request.AgenteId), cancellationToken));
+
+    /// <summary>La central fija la prioridad (1 normal, 2 alta, 3 crítica); la regla automática deja de cambiarla.</summary>
+    [RequierePermiso(Permisos.EventosAsignar)]
+    [HttpPatch("{id:int}/prioridad")]
+    public async Task<IActionResult> CambiarPrioridad([FromRoute] int id, [FromBody] PrioridadRequest request, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(new CambiarPrioridadEventoCommand(id, request.Prioridad, request.Motivo), cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    /// App (grúa de apoyo): registra el vehículo remolcado (placa o descripción) y su destino; la foto se sube como
+    /// evidencia. Si la grúa era un apoyo solicitado, confirma su llegada. Nuevo: 201; reenvío (requestId): 200.
+    /// </summary>
+    [Authorize(Policy = SesionPolicies.Movil)]
+    [HttpPost("{id:int}/servicios-grua")]
+    public async Task<IActionResult> RegistrarServicioGrua([FromRoute] int id, [FromBody] ServicioGruaRequest request, CancellationToken cancellationToken)
+    {
+        var resultado = await Mediator.Send(
+            new RegistrarServicioGruaCommand(id, request.Placa, request.Vehiculo, request.Destino, request.Comentario, request.RequestId),
+            cancellationToken);
+        return resultado.EsDuplicado ? Ok(resultado) : StatusCode(StatusCodes.Status201Created, resultado);
+    }
+
     [HttpPatch("{id:int}/completar")]
     public async Task<IActionResult> Completar([FromRoute] int id, [FromBody] CompletarRequest request, CancellationToken cancellationToken)
     {
@@ -192,6 +262,23 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
         await Mediator.Send(new CambiarAgenteEventoCommand(id, request.AgenteId, request.UnidadId), cancellationToken);
         return NoContent();
     }
+
+    /// <summary>
+    /// La central corrige los datos de una persona del evento (identificación, nombres, teléfono...), con motivo.
+    /// También con el evento completado; queda en el histórico con el valor anterior y el nuevo.
+    /// </summary>
+    [RequierePermiso(Permisos.EventosCorregir)]
+    [HttpPut("{id:int}/personas/{personaId:int}")]
+    public async Task<IActionResult> CorregirPersona([FromRoute] int id, [FromRoute] int personaId, [FromBody] CorregirPersonaRequest r, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new CorregirPersonaEventoCommand(
+            id, personaId, r.Identificacion, r.Nombre, r.Apellido, r.Sexo, r.Telefono, r.NacionalidadId, r.Edad, r.Motivo), cancellationToken));
+
+    /// <summary>La central corrige los datos de un vehículo del evento (placa, tipo, marca, modelo, color), con motivo.</summary>
+    [RequierePermiso(Permisos.EventosCorregir)]
+    [HttpPut("{id:int}/vehiculos/{vehiculoId:int}")]
+    public async Task<IActionResult> CorregirVehiculo([FromRoute] int id, [FromRoute] int vehiculoId, [FromBody] CorregirVehiculoRequest r, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new CorregirVehiculoEventoCommand(
+            id, vehiculoId, r.Placa, r.TipoVehiculoId, r.MarcaId, r.ModeloId, r.ColorId, r.MarcaTexto, r.ModeloTexto, r.ColorTexto, r.Motivo), cancellationToken));
 
     [Authorize(Policy = SesionPolicies.Web)]
     [HttpPatch("{id:int}/anular")]
@@ -255,4 +342,15 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
     public record CompletarRequest(int TipoCierreId, DateTime? FechaHoraCompletadoUtc);
 
     public record CambiarAgenteRequest(int AgenteId, int? UnidadId);
+
+    public record CorregirPersonaRequest(
+        string? Identificacion, string? Nombre, string? Apellido, SexoEnum Sexo, string? Telefono, int? NacionalidadId, int? Edad, string Motivo);
+    public record CorregirVehiculoRequest(
+        string? Placa, int? TipoVehiculoId, int? MarcaId, int? ModeloId, int? ColorId,
+        string? MarcaTexto, string? ModeloTexto, string? ColorTexto, string Motivo);
+    public record ServicioGruaRequest(string? Placa, string? Vehiculo, string Destino, string? Comentario, Guid? RequestId);
+    public record MotivoRequest(string? Motivo);
+    public record TraspasarRequest(int UnidadId);
+    public record ReasignarRequest(int UnidadId, string Motivo, int? AgenteId);
+    public record PrioridadRequest(PrioridadEventoEnum Prioridad, string? Motivo);
 }

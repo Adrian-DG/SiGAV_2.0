@@ -9,6 +9,8 @@ public static class Permisos
 {
     public const string EventosVer = "eventos.ver";
     public const string EventosAsignar = "eventos.asignar";
+    public const string EventosCorregir = "eventos.corregir";
+    public const string EventosHistorial = "eventos.historial";
     public const string UnidadesNotificar = "unidades.notificar";
     public const string AgentesVer = "agentes.ver";
     public const string AgentesGestionar = "agentes.gestionar";
@@ -34,6 +36,8 @@ public static class Permisos
     [
         new(EventosVer, ModuloEventos, "Consultar eventos", "Ver asistencias y accidentes reportados por las unidades y el mapa de calor."),
         new(EventosAsignar, ModuloEventos, "Asignar eventos", "Crear eventos desde el call center y asignarlos a unidades disponibles.", Requiere: EventosVer),
+        new(EventosCorregir, ModuloEventos, "Corregir eventos", "Corregir la identificación, los nombres y las placas registrados por las unidades y agregar fotos, indicando el motivo.", Requiere: EventosVer),
+        new(EventosHistorial, ModuloEventos, "Ver histórico de eventos", "Consultar quién cambió cada evento, cuándo y desde dónde: estados, reasignaciones, apoyos y correcciones.", Requiere: EventosVer, AlCrearOtorgarA: EventosVer),
 
         new(AgentesVer, ModuloAgentes, "Consultar agentes", "Ver el personal operativo, su autorización y el reporte de eventos por agente."),
         new(AgentesGestionar, ModuloAgentes, "Gestionar agentes", "Dar de alta, editar, autorizar, desactivar e importar desde Excel al personal operativo.", Requiere: AgentesVer, AlCrearOtorgarA: AgentesVer),

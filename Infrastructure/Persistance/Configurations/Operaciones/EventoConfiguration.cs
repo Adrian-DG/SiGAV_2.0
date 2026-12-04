@@ -60,6 +60,10 @@ internal sealed class EventoConfiguration : IEntityTypeConfiguration<Evento>
             .WithOne()
             .HasForeignKey(s => s.EventoId)
             .OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(e => e.ServiciosGrua)
+            .WithOne()
+            .HasForeignKey(s => s.EventoId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.Ignore(e => e.UnidadPrincipal);
         builder.Ignore(e => e.TipoEventoIds);
