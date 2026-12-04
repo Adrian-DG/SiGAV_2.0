@@ -52,6 +52,15 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
         => Ok(await Mediator.Send(new GetEventoQuery(id), cancellationToken));
 
     /// <summary>
+    /// Línea de tiempo del evento: sus momentos (reporte, llegada, apoyos, cierre) y los tiempos entre
+    /// ellos frente a las metas (Estadisticas:MetasLlegada y Estadisticas:MetasApoyo). Solo front desk.
+    /// </summary>
+    [RequierePermiso(Permisos.EventosVer)]
+    [HttpGet("{id:int}/linea-tiempo")]
+    public async Task<IActionResult> LineaTiempo([FromRoute] int id, CancellationToken cancellationToken)
+        => Ok(await Mediator.Send(new GetLineaTiempoEventoQuery(id), cancellationToken));
+
+    /// <summary>
     /// Formulario de asistencia (APVI-FOR-003) del evento, en PDF para imprimir o archivar. Solo front
     /// desk con permiso de eventos: incluye cédulas, teléfonos y firmas de los ciudadanos.
     /// </summary>
