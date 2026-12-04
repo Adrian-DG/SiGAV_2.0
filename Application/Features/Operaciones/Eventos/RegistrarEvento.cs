@@ -287,6 +287,9 @@ public class RegistrarEventoCommandHandler(
         var (vehiculosCreados, ciudadanosCreados) =
             await InvolucradosEvento.AgregarAsync(evento, request.Vehiculos, request.Ciudadanos, historico, cancellationToken);
 
+        await PrioridadEvento.AplicarAsync(db, evento, ahoraUtc, cancellationToken);
+        evento.ConfirmarRegistro(ahoraUtc);
+
         // Reportado ya atendido (p. ej. desde la cola offline): se aplican llegada y cierre
         if (request.FechaHoraLlegadaUtc is { } llegada)
             evento.IniciarAtencion(llegada, ahoraUtc);

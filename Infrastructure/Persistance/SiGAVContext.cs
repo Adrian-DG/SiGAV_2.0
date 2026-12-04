@@ -98,6 +98,7 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
     // Historico
     public DbSet<Ciudadano> Ciudadanos { get; set; }
     public DbSet<Vehiculo>  Vehiculos { get; set; }
+    public DbSet<EventoHistorial> EventosHistorial { get; set; }
     
     // Operaciones
     public DbSet<TipoEvento> TipoEventos { get; set; }

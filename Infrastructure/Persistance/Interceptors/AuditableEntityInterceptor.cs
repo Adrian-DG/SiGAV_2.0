@@ -1,4 +1,7 @@
 using Application.Contracts;
+using Application.Contracts.Authentication;
+using Domain.Entities.Historico;
+using Domain.Enums;
 using Domain.Abstraction;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -39,6 +42,16 @@ public class AuditableEntityInterceptor(ICurrentUserService currentUser, TimePro
 
         var ahoraUtc = timeProvider.GetUtcNow().UtcDateTime;
         var userId = currentUser.UserId ?? 0;
+
+        // Historial de eventos: quién y desde dónde, con la sesión que guarda (el dominio no la conoce)
+        var origen = currentUser.TipoSesion switch
+        {
+            TiposSesion.Web => OrigenCambioEnum.Web,
+            TiposSesion.Movil => OrigenCambioEnum.App,
+            _ => OrigenCambioEnum.Sistema
+        };
+        foreach (var entry in context.ChangeTracker.Entries<EventoHistorial>().Where(e => e.State == EntityState.Added))
+            entry.Entity.CompletarAutor(origen, currentUser.UserId, currentUser.AgenteId, currentUser.UnidadId, ahoraUtc);
 
         foreach (var entry in context.ChangeTracker.Entries<IAuditableMetadata>())
         {

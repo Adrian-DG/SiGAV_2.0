@@ -205,6 +205,7 @@ internal static class PrehospitalariaTextos
         EstadoEventoEnum.Pendiente => "Pendiente",
         EstadoEventoEnum.EnCurso => "En curso",
         EstadoEventoEnum.Completado => "Completado",
+        EstadoEventoEnum.EnEsperaApoyo => "En espera de apoyo",
         _ => e.ToString(),
     };
 

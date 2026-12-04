@@ -98,7 +98,10 @@ internal static class OperacionesData
         ("Camión. Rescate", CategoriaEventoEnum.ASISTENCIA)
     ];
 
-    /// <summary>TipoCierreAsistenciaEnum de SiGAV 1.0, en el orden de sus valores (Ids 1 a 7).</summary>
+    /// <summary>
+    /// TipoCierreAsistenciaEnum de SiGAV 1.0, en el orden de sus valores (Ids 1 a 7), y los nuevos de 2.0 al
+    /// final. Agregar siempre al final: el seeder inserta los que falten por nombre.
+    /// </summary>
     public static readonly string[] TiposCierre =
     [
         "Asistida por MOPC",
@@ -107,6 +110,9 @@ internal static class OperacionesData
         "Transferida a DIGESETT",
         "Ciudadano resolvió",
         "Unidad no hizo contacto",
-        "Fuera de jurisdicción"
+        "Fuera de jurisdicción",
+        // SiGAV 2.0: la ambulancia que recibe el evento lo cierra
+        "Trasladado a centro de salud",
+        "Estabilizado, transferido al 911"
     ];
 }

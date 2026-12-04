@@ -101,6 +101,34 @@ public class EventoUnidadInfo
         RetiradaUtc = desde is { } d && ahoraUtc < d ? d : ahoraUtc;
     }
 
+    /// <summary>
+    /// La unidad pasa a ser la responsable del evento (reasignación de la central o traspaso a la
+    /// ambulancia). Si se había retirado, vuelve a participar.
+    /// </summary>
+    internal void HacerPrincipal(int agenteId)
+    {
+        if (Rol == RolUnidadEventoEnum.Principal) return;
+
+        Rol = RolUnidadEventoEnum.Principal;
+        RetiradaUtc = null;
+        CambiarAgente(agenteId);
+    }
+
+    /// <summary>
+    /// La unidad deja de ser la principal y queda como apoyo retirado: conserva cuándo llegó (la del evento,
+    /// <paramref name="llegadaEventoUtc"/>) y se retira en <paramref name="ahoraUtc"/>.
+    /// </summary>
+    internal void DejarDeSerPrincipal(DateTime? llegadaEventoUtc, DateTime ahoraUtc)
+    {
+        if (Rol != RolUnidadEventoEnum.Principal)
+            throw new DomainException("La unidad no es la principal del evento.");
+
+        Rol = RolUnidadEventoEnum.Apoyo;
+        LlegadaUtc ??= llegadaEventoUtc;
+        var desde = LlegadaUtc ?? SolicitadoUtc;
+        RetiradaUtc = desde is { } d && ahoraUtc < d ? d : ahoraUtc;
+    }
+
     internal void CambiarAgente(int agenteId)
     {
         if (agenteId <= 0) throw new DomainException("El agente de la unidad es requerido.");

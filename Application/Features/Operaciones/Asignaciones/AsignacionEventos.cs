@@ -2,6 +2,7 @@ using Application.Common;
 using Application.Contracts;
 using Application.Contracts.Notificaciones;
 using Application.Exceptions;
+using Application.Features.Operaciones.Eventos;
 using Domain.Entities.Operaciones;
 using Domain.Enums;
 using Domain.Repositories;
@@ -121,6 +122,9 @@ public class AsignarEventoCommandHandler(
             unidad,
             agente.AgenteId,
             ahoraUtc);
+
+        await PrioridadEvento.AplicarAsync(db, evento, ahoraUtc, cancellationToken);
+        evento.ConfirmarRegistro(ahoraUtc);
 
         eventos.Add(evento);
         await uow.SaveChangesAsync(cancellationToken);

@@ -54,12 +54,19 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     public DateTime? FechaHoraLlegadaUtc { get; private set; }
     public DateTime? FechaHoraCompletadoUtc { get; private set; }
 
+    /// <summary>Urgencia para la central (ver <see cref="AplicarPrioridadAutomatica"/> y <see cref="CambiarPrioridad"/>).</summary>
+    public PrioridadEventoEnum Prioridad { get; private set; } = PrioridadEventoEnum.Normal;
+
+    /// <summary>La central fijó la prioridad: la regla automática ya no la cambia.</summary>
+    public bool PrioridadManual { get; private set; }
+
     private readonly List<EventoUnidadInfo> _unidades = new();
     private readonly List<EventoVehiculoInfo> _vehiculos = new();
     private readonly List<EventoCiudadanoInfo> _ciudadanos = new();
     private readonly List<EventoEvidencia> _evidencias = new();
     private readonly List<EventoTipoEvento> _tipos = new();
     private readonly List<SolicitudApoyo> _solicitudesApoyo = new();
+    private readonly List<EventoHistorial> _historial = new();
 
     /// <summary>
     /// Personas con atención prehospitalaria que <see cref="ReemplazarDatos"/> conservó y que aún no se
@@ -74,6 +81,12 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
     /// <summary>Pedidos de apoyo (ambulancia o grúa) de la unidad en campo (ver <see cref="SolicitarApoyo"/>).</summary>
     public IReadOnlyCollection<SolicitudApoyo> SolicitudesApoyo => _solicitudesApoyo.AsReadOnly();
+
+    /// <summary>
+    /// Historial del evento (historico.eventos_historial). Al modificar un evento no se carga: aquí solo están las
+    /// líneas que agregó esta operación, que se insertan al guardar. Para leerlo completo, consultar la tabla.
+    /// </summary>
+    public IReadOnlyCollection<EventoHistorial> Historial => _historial.AsReadOnly();
 
     /// <summary>
     /// Tipos atendidos (un evento puede tener varios, como en SiGAV 1.0): una fila por tipo y por quién
@@ -149,8 +162,39 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             throw new DomainException("La llegada no puede ser anterior al reporte.");
 
         FechaHoraLlegadaUtc = llegada;
-        Estado = EstadoEventoEnum.EnCurso;
+        CambiarEstado(EstadoEventoEnum.EnCurso, llegada, UnidadPrincipal.UnidadId);
     }
+
+    /// <summary>
+    /// La unidad ya tomó los datos y da seguridad en el lugar mientras llega el apoyo que pidió (grúa o
+    /// ambulancia): En curso → En espera de apoyo. Requiere las solicitudes cargadas y un apoyo en camino
+    /// (un pedido pendiente o una unidad designada que aún no llega).
+    /// </summary>
+    public void MarcarEnEsperaApoyo(DateTime ahoraUtc)
+    {
+        AsegurarActivo();
+        if (Estado != EstadoEventoEnum.EnCurso)
+            throw new DomainException("Solo un evento en curso puede pasar a en espera de apoyo.");
+        if (!HayApoyoEnCamino)
+            throw new DomainException("No hay apoyo en camino: pida la grúa o la ambulancia antes de marcar la espera.");
+
+        CambiarEstado(EstadoEventoEnum.EnEsperaApoyo, ahoraUtc, UnidadPrincipal.UnidadId);
+    }
+
+    /// <summary>La unidad retoma la atención sin esperar más: En espera de apoyo → En curso.</summary>
+    public void ReanudarAtencion(DateTime ahoraUtc, string? motivo = null)
+    {
+        AsegurarActivo();
+        if (Estado != EstadoEventoEnum.EnEsperaApoyo)
+            throw new DomainException("El evento no está en espera de apoyo.");
+
+        CambiarEstado(EstadoEventoEnum.EnCurso, ahoraUtc, UnidadPrincipal.UnidadId, motivo);
+    }
+
+    /// <summary>Hay un pedido de apoyo sin designar o una unidad designada que aún no llega.</summary>
+    private bool HayApoyoEnCamino =>
+        _solicitudesApoyo.Any(s => s.Pendiente)
+        || _unidades.Any(u => u.Rol == RolUnidadEventoEnum.ApoyoSolicitado && u.RetiradaUtc is null);
 
     /// <summary>
     /// Cierra el evento. Puede completarse sin haber estado en curso (p. ej. el ciudadano
@@ -170,11 +214,118 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         // Si cambia el tipo, la navegación cargada deja de corresponder
         if (TipoCierre?.Id != tipoCierreId) TipoCierre = null;
         TipoCierreId = tipoCierreId;
+        var anterior = Estado;
         Estado = EstadoEventoEnum.Completado;
+        AgregarHistorial(AccionHistorialEventoEnum.Completado, completado, UnidadPrincipal.UnidadId,
+            datos: new { estadoAnterior = anterior, tipoCierreId, completadoUtc = completado });
     }
 
     /// <summary>Anulación lógica (el "remove" de SiGAV 1.0): deja de contar en estadísticas.</summary>
-    public void Anular() => IsActive = false;
+    public void Anular(DateTime? ahoraUtc = null, string? motivo = null)
+    {
+        if (!IsActive) return;
+        IsActive = false;
+        AgregarHistorial(AccionHistorialEventoEnum.Anulado, ahoraUtc, motivo: motivo, datos: new { estado = Estado });
+    }
+
+    // ---------------------------------------------------------------- Prioridad
+
+    /// <summary>
+    /// Prioridad según lo que se sabe del evento: crítica si hay heridos (pacientes o personas con atención)
+    /// o se pidió ambulancia; alta si es un accidente; normal si no. Solo sube (nunca baja una que ya se
+    /// calculó) y no toca la que fijó la central. <paramref name="esAccidente"/>: algún tipo del evento es
+    /// de la categoría accidente (el dominio solo conoce los Ids de los tipos). Requiere las personas y las
+    /// solicitudes cargadas.
+    /// </summary>
+    public void AplicarPrioridadAutomatica(bool esAccidente, DateTime? ahoraUtc = null)
+    {
+        var hayHeridos = _ciudadanos.Any(c => c.Rol == RolCiudadanoEnum.Paciente || c.Atencion is not null);
+        var ambulancia = _solicitudesApoyo.Any(s => s.Tipo == TipoApoyoEnum.Ambulancia);
+        var sugerida = hayHeridos || ambulancia
+            ? PrioridadEventoEnum.Critica
+            : esAccidente ? PrioridadEventoEnum.Alta : PrioridadEventoEnum.Normal;
+        SubirPrioridad(sugerida, ahoraUtc);
+    }
+
+    /// <summary>La central fija la prioridad; desde entonces la regla automática no la cambia.</summary>
+    public void CambiarPrioridad(PrioridadEventoEnum prioridad, DateTime ahoraUtc, string? motivo = null)
+    {
+        AsegurarActivo();
+        if (!Enum.IsDefined(prioridad)) throw new DomainException("La prioridad no es válida.");
+
+        PrioridadManual = true;
+        if (prioridad == Prioridad) return;
+
+        var anterior = Prioridad;
+        Prioridad = prioridad;
+        AgregarHistorial(AccionHistorialEventoEnum.PrioridadCambiada, ahoraUtc, motivo: motivo,
+            datos: new { anterior, nueva = prioridad, automatica = false });
+    }
+
+    private void SubirPrioridad(PrioridadEventoEnum sugerida, DateTime? ahoraUtc)
+    {
+        if (PrioridadManual || sugerida <= Prioridad) return;
+
+        var anterior = Prioridad;
+        Prioridad = sugerida;
+        // Al registrar, la prioridad inicial va en la línea "Registrado": no hace falta otra
+        if (Id > 0 || _historial.Count > 0)
+            AgregarHistorial(AccionHistorialEventoEnum.PrioridadCambiada, ahoraUtc,
+                datos: new { anterior, nueva = sugerida, automatica = true });
+    }
+
+    // ---------------------------------------------------------------- Unidad responsable
+
+    /// <summary>
+    /// Pasa el evento a otra unidad: la central lo reasigna (p. ej. de una motorizada a una móvil) o, con
+    /// <paramref name="traspaso"/>, la unidad en campo lo entrega a la ambulancia que ya llegó y que lo
+    /// cerrará. La anterior queda como apoyo retirado (conserva su llegada). Requiere la nueva unidad con su
+    /// denominación cargada si aún no participa.
+    /// - Traspaso: la nueva debe estar en el lugar como apoyo; el estado y la llegada no cambian.
+    /// - Reasignación: requiere motivo. Si la nueva no estaba en el lugar, el evento vuelve a pendiente
+    ///   hasta que llegue (su llegada será la del evento).
+    /// </summary>
+    public void CambiarUnidadPrincipal(Unidad nueva, int agenteId, DateTime ahoraUtc, bool traspaso, string? motivo = null)
+    {
+        AsegurarActivo();
+        ArgumentNullException.ThrowIfNull(nueva);
+        if (Estado == EstadoEventoEnum.Completado)
+            throw new DomainException("El evento ya fue completado: no se puede cambiar la unidad.");
+
+        var anterior = UnidadPrincipal;
+        if (anterior.UnidadId == nueva.Id)
+            throw new DomainException($"La unidad '{nueva.Ficha}' ya es la responsable del evento.");
+
+        var existente = _unidades.FirstOrDefault(u => u.UnidadId == nueva.Id);
+        var enElLugar = existente is { Rol: RolUnidadEventoEnum.Apoyo, LlegadaUtc: not null, RetiradaUtc: null };
+        if (traspaso && !enElLugar)
+            throw new DomainException($"La unidad '{nueva.Ficha}' debe haber llegado al lugar para recibir el evento.");
+        if (!traspaso && string.IsNullOrWhiteSpace(motivo))
+            throw new DomainException("Indique el motivo de la reasignación.");
+
+        var estadoAnterior = Estado;
+        anterior.DejarDeSerPrincipal(FechaHoraLlegadaUtc, ahoraUtc);
+        if (existente is not null) existente.HacerPrincipal(agenteId);
+        else _unidades.Add(EventoUnidadInfo.Crear(nueva, agenteId, RolUnidadEventoEnum.Principal));
+
+        // La nueva unidad tiene que llegar: el evento la espera como a una asignada
+        if (!traspaso && !enElLugar && Estado != EstadoEventoEnum.Pendiente)
+        {
+            Estado = EstadoEventoEnum.Pendiente;
+            FechaHoraLlegadaUtc = null;
+        }
+
+        AgregarHistorial(traspaso ? AccionHistorialEventoEnum.Traspasado : AccionHistorialEventoEnum.Reasignado, ahoraUtc, nueva.Id, motivo,
+            new
+            {
+                unidadAnteriorId = anterior.UnidadId,
+                unidadNuevaId = nueva.Id,
+                fichaNueva = nueva.Ficha,
+                agenteId,
+                estadoAnterior,
+                estadoNuevo = Estado
+            });
+    }
 
     // ---------------------------------------------------------------- Datos
 
@@ -245,6 +396,74 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
     }
 
     /// <summary>
+    /// Deja en el historial la foto del evento recién registrado ("Registrado"). Se llama al terminar de
+    /// armarlo (con sus vehículos y personas); una sola vez.
+    /// </summary>
+    public void ConfirmarRegistro(DateTime ahoraUtc)
+    {
+        if (_historial.Any(h => h.Accion == AccionHistorialEventoEnum.Registrado)) return;
+        AgregarHistorial(AccionHistorialEventoEnum.Registrado, ahoraUtc, UnidadPrincipal.UnidadId, datos: Foto());
+    }
+
+    /// <summary>
+    /// Deja en el historial la foto del evento tal como lo envió la unidad ("DatosActualizados"), después de
+    /// <see cref="ReemplazarDatos"/> y de volver a agregar vehículos y personas.
+    /// </summary>
+    public void ConfirmarDatosActualizados(DateTime ahoraUtc)
+        => AgregarHistorial(AccionHistorialEventoEnum.DatosActualizados, ahoraUtc, UnidadPrincipal.UnidadId,
+            datos: new { requestId = RequestId, evento = Foto() });
+
+    /// <summary>
+    /// Los datos del evento en este momento, para el historial: permite ver cómo estaba y comparar con lo
+    /// que se corrigió después. Guarda Ids de catálogo; los nombres los resuelve quien lo muestra.
+    /// </summary>
+    private object Foto() => new
+    {
+        estado = Estado,
+        prioridad = Prioridad,
+        canalReporte = CanalReporte,
+        latitud = Ubicacion?.Latitud,
+        longitud = Ubicacion?.Longitud,
+        municipioId = MunicipioId,
+        tramoId = TramoId,
+        direccion = Direccion,
+        comentario = Comentario,
+        fechaHoraReporteUtc = FechaHoraReporteUtc,
+        fechaHoraLlegadaUtc = FechaHoraLlegadaUtc,
+        tipoEventoIds = TipoEventoIds.Order().ToList(),
+        vehiculos = _vehiculos.Select((v, i) => new
+        {
+            indice = i + 1,
+            id = v.Id > 0 ? v.Id : (int?)null,
+            v.Datos.Placa,
+            v.Datos.TipoVehiculoId,
+            v.Datos.MarcaId,
+            v.Datos.ModeloId,
+            v.Datos.ColorId,
+            v.Datos.MarcaTexto,
+            v.Datos.ModeloTexto,
+            v.Datos.ColorTexto,
+            tipoEventoIds = v.Tipos.Select(t => t.TipoEventoId).Order().ToList()
+        }).ToList(),
+        ciudadanos = _ciudadanos.Select(c => new
+        {
+            id = c.Id > 0 ? c.Id : (int?)null,
+            rol = c.Rol,
+            c.Persona.Identificacion,
+            c.Persona.Nombre,
+            c.Persona.Apellido,
+            sexo = c.Persona.Sexo,
+            c.Persona.Edad,
+            c.Persona.Telefono,
+            c.Persona.NacionalidadId,
+            desconocida = c.Persona.EsDesconocida,
+            vehiculo = c.Vehiculo is { } veh ? _vehiculos.IndexOf(veh) + 1 : (int?)null,
+            conAtencion = c.Atencion is not null,
+            tipoEventoIds = c.Tipos.Select(t => t.TipoEventoId).Order().ToList()
+        }).ToList()
+    };
+
+    /// <summary>
     /// Agrega una unidad de apoyo que ya está en el lugar o, con <paramref name="yaLlego"/> = false, un apoyo
     /// solicitado (ambulancia o grúa), que confirma su llegada con <see cref="ConfirmarLlegadaApoyo"/>.
     /// <paramref name="tipo"/>: el tipo de apoyo de la unidad; designarla atiende el pedido pendiente de
@@ -267,6 +486,8 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             foreach (var solicitud in _solicitudesApoyo.Where(s => s.Pendiente && s.Tipo == tipoApoyo))
                 solicitud.Atender(ahoraUtc);
 
+        AgregarHistorial(yaLlego ? AccionHistorialEventoEnum.ApoyoAgregado : AccionHistorialEventoEnum.ApoyoDesignado, ahoraUtc, unidad.Id,
+            datos: new { tipo, ficha = unidad.Ficha, agenteId });
         return apoyo;
     }
 
@@ -288,9 +509,18 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
         var solicitud = SolicitudApoyo.Crear(tipo, unidadId, agenteId, ahoraUtc, cantidadPacientes, comentario);
         _solicitudesApoyo.Add(solicitud);
+        AgregarHistorial(AccionHistorialEventoEnum.ApoyoSolicitado, ahoraUtc, unidadId,
+            datos: new { tipo, cantidadPacientes, comentario = solicitud.Comentario });
+
+        // Pedir ambulancia: hay heridos
+        if (tipo == TipoApoyoEnum.Ambulancia) SubirPrioridad(PrioridadEventoEnum.Critica, ahoraUtc);
         return solicitud;
     }
-    /// <summary>El apoyo solicitado llegó al lugar (guarda la hora para medir el tiempo de respuesta).</summary>
+
+    /// <summary>
+    /// El apoyo solicitado llegó al lugar (guarda la hora para medir el tiempo de respuesta). Si el evento
+    /// lo esperaba y no queda otro apoyo en camino, vuelve a en curso.
+    /// </summary>
     public void ConfirmarLlegadaApoyo(int unidadId, DateTime llegadaUtc)
     {
         AsegurarActivo();
@@ -298,6 +528,10 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             ?? throw new DomainException("La unidad no tiene un apoyo solicitado en este evento.");
 
         participacion.ConfirmarLlegada(llegadaUtc);
+        AgregarHistorial(AccionHistorialEventoEnum.ApoyoLlego, participacion.LlegadaUtc, unidadId);
+
+        if (Estado == EstadoEventoEnum.EnEsperaApoyo && !HayApoyoEnCamino)
+            CambiarEstado(EstadoEventoEnum.EnCurso, participacion.LlegadaUtc, unidadId);
     }
 
     /// <summary>
@@ -310,7 +544,10 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId)
             ?? throw new DomainException("La unidad no participa en este evento.");
 
+        // Repetirlo no cambia nada ni deja otra línea en el historial
+        if (participacion.RetiradaUtc is not null) return;
         participacion.Retirar(ahoraUtc);
+        AgregarHistorial(AccionHistorialEventoEnum.ApoyoRetirado, participacion.RetiradaUtc, unidadId);
     }
 
     /// <summary>
@@ -326,7 +563,11 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId)
             ?? throw new DomainException("La unidad no participa en este evento.");
 
+        var anterior = participacion.AgenteId;
         participacion.CambiarAgente(agenteId);
+        if (anterior != agenteId)
+            AgregarHistorial(AccionHistorialEventoEnum.AgenteCambiado, null, unidadId,
+                datos: new { agenteAnteriorId = anterior, agenteNuevoId = agenteId });
     }
 
     // ---------------------------------------------------------------- Vehículos y personas
@@ -433,7 +674,11 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         var existente = _ciudadanos.FirstOrDefault(c => atencion.RequestId is { } clave && c.Atencion?.RequestId == clave)
             ?? _ciudadanos.FirstOrDefault(c => c.EsLaMismaPersona(persona));
         if (existente is null)
-            return AgregarCiudadano(rolNuevo, persona, ciudadano: ciudadano, atencion: atencion);
+        {
+            var nueva = AgregarCiudadano(rolNuevo, persona, ciudadano: ciudadano, atencion: atencion);
+            HistorialAtencion(nueva, atencion, agregada: true);
+            return nueva;
+        }
 
         // La ambulancia solo completa la identidad de quien estaba registrado como desconocido (p. ej. un
         // paciente que llegó inconsciente); los datos que registró la unidad principal no se pisan.
@@ -446,6 +691,7 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         }
 
         existente.RegistrarAtencion(atencion);
+        HistorialAtencion(existente, atencion, agregada: false);
         return existente;
     }
 
@@ -480,6 +726,8 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
 
         var evidencia = EventoEvidencia.Crear(tipo, ubicacion, contentType, tamanoBytes, registradaUtc, requestId, ciudadano, vehiculo);
         _evidencias.Add(evidencia);
+        AgregarHistorial(AccionHistorialEventoEnum.EvidenciaAgregada, registradaUtc,
+            datos: new { tipo, requestId, eventoCiudadanoId, eventoVehiculoId, contentType, tamanoBytes });
         return evidencia;
     }
 
@@ -518,6 +766,37 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         _tipos.Add(tipo);
         return tipo;
     }
+
+    /// <summary>Cambia el estado y lo deja en el historial (si de verdad cambia).</summary>
+    private void CambiarEstado(EstadoEventoEnum nuevo, DateTime? fechaUtc, int? unidadId, string? motivo = null)
+    {
+        if (Estado == nuevo) return;
+        var anterior = Estado;
+        Estado = nuevo;
+        AgregarHistorial(AccionHistorialEventoEnum.EstadoCambiado, fechaUtc, unidadId, motivo, new { anterior, nuevo });
+    }
+
+    private void HistorialAtencion(EventoCiudadanoInfo persona, AtencionPrehospitalaria atencion, bool agregada)
+        => AgregarHistorial(AccionHistorialEventoEnum.AtencionRegistrada, null, datos: new
+        {
+            ciudadanoId = persona.Id > 0 ? persona.Id : (int?)null,
+            rol = persona.Rol,
+            desconocida = persona.Persona.EsDesconocida,
+            atencionRequestId = atencion.RequestId,
+            personaAgregada = agregada
+        });
+
+    /// <summary>
+    /// Agrega una línea al historial. Sin <paramref name="fechaUtc"/>, la hora es la de guardado; quién y
+    /// desde dónde lo completa la persistencia con la sesión (<see cref="EventoHistorial.CompletarAutor"/>).
+    /// </summary>
+    private void AgregarHistorial(
+        AccionHistorialEventoEnum accion,
+        DateTime? fechaUtc,
+        int? unidadId = null,
+        string? motivo = null,
+        object? datos = null)
+        => _historial.Add(EventoHistorial.Crear(accion, fechaUtc, unidadId, motivo, datos));
 
     private void AsegurarActivo()
     {

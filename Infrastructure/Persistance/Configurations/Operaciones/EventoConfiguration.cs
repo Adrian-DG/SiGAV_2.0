@@ -31,6 +31,8 @@ internal sealed class EventoConfiguration : IEntityTypeConfiguration<Evento>
         // Estadísticas y bandejas filtran por fecha del reporte (no por la de guardado)
         builder.HasIndex(e => new { e.IsActive, e.FechaHoraReporteUtc });
         builder.HasIndex(e => e.Estado);
+        // Bandeja de la central: abiertos primero por prioridad
+        builder.HasIndex(e => new { e.Estado, e.Prioridad });
 
         builder.HasOne(e => e.Municipio)
             .WithMany()

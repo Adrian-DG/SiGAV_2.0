@@ -142,7 +142,7 @@ public class AnularEventoCommandHandler(
 
         // Solo los que la unidad aún tiene abiertos en la app (los asignados sin completar)
         var avisar = evento.IsActive && evento.Estado != EstadoEventoEnum.Completado;
-        evento.Anular();
+        evento.Anular(timeProvider.GetUtcNow().UtcDateTime);
 
         await uow.SaveChangesAsync(cancellationToken);
 
