@@ -327,7 +327,8 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                     c.Persona.Edad,
                     verAtencion && c.Atencion is { } atencion
                         ? AtencionPrehospitalariaViewModel.Desde(atencion, hospitales, personal)
-                        : null))
+                        : null,
+                    c.Persona.NacionalidadId))
                 .ToList(),
             evento.Evidencias
                 .OrderBy(e => e.Id)

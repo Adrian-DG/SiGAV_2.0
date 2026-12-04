@@ -33,7 +33,14 @@ public record EventoAsignadoViewModel(
     DateTime? FechaHoraLlegadaApoyo = null,
     TipoApoyoEnum? TipoApoyo = null,
     IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null,
-    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal);
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal,
+    IReadOnlyList<ApoyoEnEventoViewModel>? Apoyos = null);
+
+/// <summary>
+/// Unidad de apoyo del evento que no se ha retirado (para la principal: a quién esperar y a quién entregar el
+/// evento). <see cref="Llego"/> = ya está en el lugar.
+/// </summary>
+public record ApoyoEnEventoViewModel(int UnidadId, string Ficha, TipoApoyoEnum? TipoApoyo, bool Llego);
 
 // Query (app): eventos sin completar de la unidad de la sesión, los de mayor prioridad primero y, dentro de
 // cada prioridad, los más antiguos. Un apoyo
@@ -80,6 +87,17 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                 EsAmbulancia = u.NivelDenominacion != null && u.NivelDenominacion.EsAmbulancia,
                 EsGrua = u.NivelDenominacion != null && u.NivelDenominacion.EsGrua,
                 Pendientes = u.Evento.SolicitudesApoyo.Where(s => s.AtendidaUtc == null).Select(s => s.Tipo).ToList(),
+                Apoyos = u.Evento.Unidades
+                    .Where(o => o.Rol != RolUnidadEventoEnum.Principal && o.RetiradaUtc == null && o.UnidadId != unidadId)
+                    .Select(o => new
+                    {
+                        o.UnidadId,
+                        o.Unidad!.Ficha,
+                        EsAmbulancia = o.NivelDenominacion != null && o.NivelDenominacion.EsAmbulancia,
+                        EsGrua = o.NivelDenominacion != null && o.NivelDenominacion.EsGrua,
+                        Llego = o.LlegadaUtc != null
+                    })
+                    .ToList(),
             })
             .ToListAsync(cancellationToken);
 
@@ -95,7 +113,9 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                     : f.EsGrua ? TipoApoyoEnum.Grua
                     : null,
                 f.Pendientes.Distinct().Order().ToList(),
-                f.Prioridad))
+                f.Prioridad,
+                f.Apoyos.Select(a => new ApoyoEnEventoViewModel(
+                    a.UnidadId, a.Ficha, a.EsAmbulancia ? TipoApoyoEnum.Ambulancia : a.EsGrua ? TipoApoyoEnum.Grua : null, a.Llego)).ToList()))
             .ToList();
     }
 }

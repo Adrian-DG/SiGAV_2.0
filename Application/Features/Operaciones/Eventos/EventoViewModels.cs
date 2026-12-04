@@ -104,7 +104,9 @@ public record EventoCiudadanoViewModel(
     /// Atención prehospitalaria (solo pacientes). null si no la hubo o si quien consulta no puede ver
     /// datos clínicos (front desk sin el permiso prehospitalaria.ver).
     /// </summary>
-    AtencionPrehospitalariaViewModel? Atencion = null);
+    AtencionPrehospitalariaViewModel? Atencion = null,
+    /// <summary>Id de la nacionalidad (para que el front desk corrija los datos sin perderla).</summary>
+    int? NacionalidadId = null);
 
 /// <summary>
 /// Marca/modelo/color: el nombre del catálogo o, si no estaba en el catálogo, el texto libre.
@@ -118,7 +120,12 @@ public record EventoVehiculoViewModel(
     string? Modelo,
     string? Color,
     string Descripcion,
-    IReadOnlyList<int> TipoEventoIds);
+    IReadOnlyList<int> TipoEventoIds,
+    /// <summary>Ids de catálogo (null = no indicado o texto libre), para corregir el vehículo sin perder lo que tiene.</summary>
+    int? TipoVehiculoId = null,
+    int? MarcaId = null,
+    int? ModeloId = null,
+    int? ColorId = null);
 
 /// <summary>
 /// El archivo se descarga de GET /api/eventos/{eventoId}/evidencias/{id}/archivo (la clave interna del

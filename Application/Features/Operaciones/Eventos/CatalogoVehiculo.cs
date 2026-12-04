@@ -41,6 +41,7 @@ internal sealed record CatalogoVehiculo(
         var partes = new[] { marcaModelo.Length > 0 ? marcaModelo : tipo, color, v.Placa ?? "Sin placa" }
             .Where(s => !string.IsNullOrWhiteSpace(s));
 
-        return new EventoVehiculoViewModel(id, v.Placa, tipo, marca, modelo, color, string.Join(" · ", partes), tipoEventoIds);
+        return new EventoVehiculoViewModel(
+            id, v.Placa, tipo, marca, modelo, color, string.Join(" · ", partes), tipoEventoIds, v.TipoVehiculoId, v.MarcaId, v.ModeloId, v.ColorId);
     }
 }
