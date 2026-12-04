@@ -118,6 +118,11 @@ public class GetEstadisticasEventosQueryHandler(
                 eu.EventoId,
                 eu.Evento!.FechaHoraReporteUtc,
                 eu.Evento.FechaHoraLlegadaUtc,
+                // Reasignado: la unidad que lo tenía conserva su llegada (la del evento pasa a ser la de la nueva).
+                // El tiempo de respuesta es el de la primera en llegar; los apoyos pedidos (ambulancia, grúa) no cuentan
+                PrimeraLlegadaUnidad = eu.Evento.Unidades
+                    .Where(u => u.SolicitadoUtc == null && u.LlegadaUtc != null)
+                    .Min(u => u.LlegadaUtc),
                 eu.Evento.FechaHoraCompletadoUtc,
                 eu.Evento.CanalReporte
             })
@@ -133,7 +138,7 @@ public class GetEstadisticasEventosQueryHandler(
             .ToDictionary(m => m.EventoId, m => new TiempoEvento(
                 m.EventoId,
                 m.FechaHoraReporteUtc,
-                m.FechaHoraLlegadaUtc,
+                m.PrimeraLlegadaUnidad is { } p && (m.FechaHoraLlegadaUtc is not { } l || p < l) ? p : m.FechaHoraLlegadaUtc,
                 m.FechaHoraCompletadoUtc,
                 TiemposRespuesta.EsDespachado(m.CanalReporte),
                 metas.MetaPara(conAccidente.Contains(m.EventoId))));

@@ -139,6 +139,25 @@ public static class LineaTiempoEvento
         var abierto = evento.IsActive && evento.Estado != EstadoEventoEnum.Completado;
         var hitos = new List<HitoEventoViewModel>();
 
+        // Tras un traspaso o una reasignación la unidad que entregó queda como apoyo retirado (a la hora del cambio) y la
+        // que recibió pasa a principal (conserva su designación y su llegada como apoyo): se leen por esas horas, no por
+        // el rol actual, para no presentar a la que entregó como un apoyo ni perder la llegada de la ambulancia.
+        var cambiosDeUnidad = (historial ?? [])
+            .Where(h => h.Accion is AccionHistorialEventoEnum.Traspasado or AccionHistorialEventoEnum.Reasignado)
+            .Select(h => h.FechaUtc)
+            .ToList();
+        bool FuePrincipal(EventoUnidadInfo u) =>
+            u.Rol != RolUnidadEventoEnum.Principal && u.SolicitadoUtc is null && u.RetiradaUtc is { } r
+            && cambiosDeUnidad.Any(c => (c - r).Duration() <= TimeSpan.FromSeconds(1));
+        bool EsApoyo(EventoUnidadInfo u) =>
+            !FuePrincipal(u) && (u.Rol != RolUnidadEventoEnum.Principal || u.SolicitadoUtc is not null);
+        var anteriores = evento.Unidades.Where(FuePrincipal).OrderBy(u => u.RetiradaUtc).ToList();
+        // La primera en tenerlo: a la que se asignó y la primera en llegar al lugar
+        var primera = anteriores.FirstOrDefault() ?? principal;
+        // Igual que en las estadísticas: la primera llegada de una unidad que no fue un apoyo pedido
+        var primeraLlegada = evento.Unidades.Where(u => u.SolicitadoUtc is null).Select(u => u.LlegadaUtc)
+            .Append(evento.FechaHoraLlegadaUtc).Where(l => l is not null).Min();
+
         void Hito(string tipo, DateTime fecha, string titulo, string? detalle = null, string? ficha = null,
             TipoApoyoEnum? tipoApoyo = null, bool aproximado = false, bool menor = false)
             => hitos.Add(new HitoEventoViewModel(tipo, fecha, titulo, detalle, ficha, tipoApoyo, aproximado, menor, null));
@@ -150,12 +169,22 @@ public static class LineaTiempoEvento
         // Del call center: se asignó al guardarlo. De campo: es cuando el evento llegó a la central
         // (el reporte rápido lo publica enseguida; el formulario completo, al enviarlo)
         if (despachado)
-            Hito("registrado", evento.CreatedAt, "Asignado a la unidad", null, principal?.Unidad?.Ficha, aproximado: true);
+            Hito("registrado", evento.CreatedAt, "Asignado a la unidad", null, primera?.Unidad?.Ficha, aproximado: true);
         else if ((evento.CreatedAt - evento.FechaHoraReporteUtc).Duration() >= TimeSpan.FromMinutes(1))
             Hito("registrado", evento.CreatedAt, "Recibido en la central", "Enviado desde la app");
 
-        if (evento.FechaHoraLlegadaUtc is { } llegada && despachado)
-            Hito("llegada", llegada, "Llegada de la unidad", null, principal?.Unidad?.Ficha);
+        if (despachado)
+        {
+            // La llegada del evento es de la principal o, si entregó el evento después, de la que lo tenía
+            if (evento.FechaHoraLlegadaUtc is { } llegada)
+            {
+                var quien = anteriores.FirstOrDefault(u => u.LlegadaUtc == llegada) ?? principal;
+                Hito("llegada", llegada, "Llegada de la unidad", null, quien?.Unidad?.Ficha);
+            }
+            // Una reasignada antes de que llegara la nueva: su llegada también fue un momento del evento
+            foreach (var u in anteriores.Where(u => u.LlegadaUtc is not null && u.LlegadaUtc != evento.FechaHoraLlegadaUtc))
+                Hito("llegada", u.LlegadaUtc!.Value, "Llegada de la unidad", null, u.Unidad?.Ficha);
+        }
 
         foreach (var s in evento.SolicitudesApoyo.OrderBy(s => s.SolicitadaUtc))
         {
@@ -166,7 +195,7 @@ public static class LineaTiempoEvento
             Hito("apoyoSolicitado", s.SolicitadaUtc, $"{Titulo(s.Tipo)} solicitada", detalle, pide, s.Tipo);
         }
 
-        foreach (var u in evento.Unidades.Where(u => u.Rol != RolUnidadEventoEnum.Principal))
+        foreach (var u in evento.Unidades.Where(EsApoyo))
         {
             var tipo = u.NivelDenominacion?.TipoApoyo;
             var nombre = tipo is { } t ? Titulo(t) : "Unidad de apoyo";
@@ -248,11 +277,12 @@ public static class LineaTiempoEvento
             return new IndicadorTiempoViewModel(clave, titulo, desde, hasta, minutos, meta, estado);
         }
 
-        // Llegada de la unidad: solo si tuvo que trasladarse (en campo, reporte = llegada)
-        if (despachado && (evento.FechaHoraLlegadaUtc is not null || abierto))
+        // Llegada de la unidad: solo si tuvo que trasladarse (en campo, reporte = llegada). Si se reasignó, cuenta la
+        // primera unidad que llegó al lugar (la respuesta al ciudadano), no la que lo terminó
+        if (despachado && (primeraLlegada is not null || abierto))
         {
             var esAccidente = evento.Tipos.Any(t => t.TipoEvento?.Categoria == CategoriaEventoEnum.ACCIDENTE);
-            indicadores.Add(Indicador("llegada", "Llegada de la unidad", evento.FechaHoraReporteUtc, evento.FechaHoraLlegadaUtc,
+            indicadores.Add(Indicador("llegada", "Llegada de la unidad", evento.FechaHoraReporteUtc, primeraLlegada,
                 metasLlegada.MetaPara(esAccidente), abierto));
         }
 
@@ -262,7 +292,7 @@ public static class LineaTiempoEvento
             var tipo = grupo.Key;
             var pedido = grupo.OrderBy(s => s.SolicitadaUtc).First();
             var unidad = evento.Unidades
-                .Where(u => u.Rol != RolUnidadEventoEnum.Principal && u.NivelDenominacion?.TipoApoyo == tipo && u.SolicitadoUtc >= pedido.SolicitadaUtc.AddMinutes(-1))
+                .Where(u => EsApoyo(u) && u.NivelDenominacion?.TipoApoyo == tipo && u.SolicitadoUtc >= pedido.SolicitadaUtc.AddMinutes(-1))
                 .OrderBy(u => u.SolicitadoUtc)
                 .FirstOrDefault();
             var designada = pedido.AtendidaUtc ?? unidad?.SolicitadoUtc;

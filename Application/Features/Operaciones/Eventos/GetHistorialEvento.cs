@@ -56,7 +56,9 @@ public class GetHistorialEventoQueryHandler(IReadDbContext db)
         var acciones = HistorialEvento.AccionesDe(request.Tipo);
         var lineas = await db.EventosHistorial
             .Where(h => h.EventoId == request.EventoId && (acciones == null || acciones.Contains(h.Accion)))
-            .OrderBy(h => h.FechaUtc).ThenBy(h => h.Id)
+            // En el orden en que se guardaron (lo que supo la central y cuándo): la hora de lo que informa la app
+            // (llegada, cierre) puede ser anterior a la del registro. La línea de tiempo sí ordena por hora.
+            .OrderBy(h => h.Id)
             .ToListAsync(cancellationToken);
 
         var nombres = await HistorialEvento.NombresAsync(db, lineas, cancellationToken);
