@@ -13,6 +13,7 @@ public record CerrarSesionMovilCommand : IRequest<Unit>;
 
 public class CerrarSesionMovilCommandHandler(
     ICurrentUserService currentUser,
+    IUnidadRepository unidades,
     IUnidadPosicionRepository posiciones,
     IUnitOfWork uow,
     TimeProvider timeProvider) : IRequestHandler<CerrarSesionMovilCommand, Unit>
@@ -21,6 +22,9 @@ public class CerrarSesionMovilCommandHandler(
     {
         var unidadId = currentUser.UnidadId ?? throw new ForbiddenException("La sesión no tiene una unidad asociada.");
         var agenteId = currentUser.AgenteId ?? throw new ForbiddenException("La sesión no tiene un agente asociado.");
+
+        // Libera la ficha solo si la reserva es de este agente (otro pudo tomarla tras una liberación)
+        await unidades.LiberarSesionMovilAsync(unidadId, agenteId, cancellationToken);
 
         // Solo cierra la suya: si otro agente ya tomó la unidad, o el mismo agente inició otra
         // sesión después de que esta se cerrara, no se le corta
@@ -37,22 +41,32 @@ public class CerrarSesionMovilCommandHandler(
 }
 
 /// <summary>
-/// Front desk libera la unidad (p. ej. el teléfono del agente se dañó y otro agente necesita
-/// iniciar sesión con ella antes de que pase a desconectada).
+/// Front desk (la central) libera la unidad (p. ej. el teléfono del agente se dañó y otro agente
+/// necesita iniciar sesión con esa ficha antes de que pase a desconectada).
 /// </summary>
 public record LiberarSesionUnidadCommand(int UnidadId) : IRequest<Unit>;
 
-public class LiberarSesionUnidadCommandHandler(IUnidadPosicionRepository posiciones, IUnitOfWork uow, TimeProvider timeProvider)
-    : IRequestHandler<LiberarSesionUnidadCommand, Unit>
+public class LiberarSesionUnidadCommandHandler(
+    IUnidadRepository unidades,
+    IUnidadPosicionRepository posiciones,
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<LiberarSesionUnidadCommand, Unit>
 {
     public async Task<Unit> Handle(LiberarSesionUnidadCommand request, CancellationToken cancellationToken)
     {
-        var posicion = await posiciones.GetByUnidadIdAsync(request.UnidadId, cancellationToken)
-            ?? throw new NotFoundException($"La unidad '{request.UnidadId}' no tiene una sesión registrada.");
+        if (await unidades.GetByIdAsync(request.UnidadId, cancellationToken) is null)
+            throw new NotFoundException($"La unidad '{request.UnidadId}' no existe.");
+
+        // La reserva de la ficha se libera aunque la unidad aún no haya enviado posiciones
+        await unidades.LiberarSesionMovilAsync(request.UnidadId, cancellationToken: cancellationToken);
 
         // Aunque ya figure cerrada se registra el cierre: invalida también los tokens emitidos hasta ahora
-        posicion.CerrarSesion(timeProvider.GetUtcNow().UtcDateTime);
-        await uow.SaveChangesAsync(cancellationToken);
+        var posicion = await posiciones.GetByUnidadIdAsync(request.UnidadId, cancellationToken);
+        if (posicion is not null)
+        {
+            posicion.CerrarSesion(timeProvider.GetUtcNow().UtcDateTime);
+            await uow.SaveChangesAsync(cancellationToken);
+        }
 
         return Unit.Value;
     }

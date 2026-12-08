@@ -65,6 +65,10 @@ public class ReportarPosicionCommandHandler(
         if (unidad is null || !unidad.IsActive || !unidad.EstaDisponible || unidad.DenominacionId is null)
             throw new ForbiddenException("La unidad ya no está disponible para operar.");
 
+        // Otro agente inició sesión con la ficha (p. ej. después de que la central la liberó): esta sesión ya no la opera
+        if (unidad.SesionMovilTomadaPorOtro(agenteId, ahoraUtc))
+            throw new ConflictException($"La unidad {unidad.Ficha} está siendo operada por otro agente.");
+
         var lectura = new LecturaGps(
             new Coordenada(request.Latitud, request.Longitud),
             request.PrecisionMetros,

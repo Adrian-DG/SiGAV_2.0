@@ -15,4 +15,14 @@ public interface IUnidadRepository
     /// <summary>Unidades activas que tienen alguna de las denominaciones.</summary>
     Task<List<Unidad>> GetActivasConDenominacionesAsync(IReadOnlyCollection<int> denominacionIds, CancellationToken cancellationToken = default);
     void Add(Unidad unidad);
+
+    /// <summary>
+    /// Reserva de forma atómica la sesión móvil de la unidad para el agente: solo si está libre, ya
+    /// es suya o la reserva anterior venció (<see cref="Unidad.VigenciaReservaSesion"/>). Devuelve false
+    /// si otro agente la tiene (dos inicios de sesión simultáneos: solo uno la obtiene).
+    /// </summary>
+    Task<bool> ReservarSesionMovilAsync(int unidadId, int agenteId, DateTime ahoraUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Libera la reserva de sesión. Con <paramref name="agenteId"/>, solo si es de ese agente.</summary>
+    Task LiberarSesionMovilAsync(int unidadId, int? agenteId = null, CancellationToken cancellationToken = default);
 }

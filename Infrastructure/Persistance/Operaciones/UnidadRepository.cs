@@ -35,4 +35,28 @@ public class UnidadRepository(SiGAVContext context) : IUnidadRepository
             .ToListAsync(cancellationToken);
 
     public void Add(Unidad unidad) => context.Unidades.Add(unidad);
+
+    // UPDATE condicional: la base serializa las dos escrituras, así que de dos logins a la vez solo uno
+    // encuentra la fila libre
+    public async Task<bool> ReservarSesionMovilAsync(int unidadId, int agenteId, DateTime ahoraUtc, CancellationToken cancellationToken = default)
+    {
+        var vencidaAntesDe = ahoraUtc - Unidad.VigenciaReservaSesion;
+        var filas = await context.Unidades
+            .Where(u => u.Id == unidadId
+                && (u.SesionMovilAgenteId == null
+                    || u.SesionMovilAgenteId == agenteId
+                    || u.SesionMovilIniciadaUtc == null
+                    || u.SesionMovilIniciadaUtc <= vencidaAntesDe))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.SesionMovilAgenteId, agenteId)
+                .SetProperty(u => u.SesionMovilIniciadaUtc, ahoraUtc), cancellationToken);
+        return filas == 1;
+    }
+
+    public Task LiberarSesionMovilAsync(int unidadId, int? agenteId = null, CancellationToken cancellationToken = default)
+        => context.Unidades
+            .Where(u => u.Id == unidadId && u.SesionMovilAgenteId != null && (agenteId == null || u.SesionMovilAgenteId == agenteId))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.SesionMovilAgenteId, (int?)null)
+                .SetProperty(u => u.SesionMovilIniciadaUtc, (DateTime?)null), cancellationToken);
 }

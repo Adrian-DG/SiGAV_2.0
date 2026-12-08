@@ -65,11 +65,17 @@ public class LoginMovilCommandHandler(
                 (int)agenteComponente.AreaOperativa);
         }
 
-        // Una sola sesión por unidad: si otro agente la está operando (sigue enviando su posición)
-        // no se permite entrar hasta que cierre sesión, front desk la libere o pase a desconectada.
+        // Una sola sesión por ficha: si otro agente la está operando (sigue enviando su posición) o
+        // acaba de iniciar sesión con ella (aún sin enviar), no se permite entrar hasta que cierre
+        // sesión o la central la libere. El mismo agente sí puede volver a entrar (p. ej. otro teléfono).
+        var ahoraUtc = timeProvider.GetUtcNow().UtcDateTime;
         var posicion = await posiciones.GetByUnidadIdAsync(unidad.Id, cancellationToken);
-        if (posicion is not null && posicion.OcupadaPorOtroAgente(agente.Id, timeProvider.GetUtcNow().UtcDateTime))
-            throw new ConflictException($"La unidad {unidad.Ficha} ya tiene una sesión activa de otro agente. Debe cerrarla primero o pedir a front desk que la libere.");
+        if (posicion is not null && posicion.OcupadaPorOtroAgente(agente.Id, ahoraUtc))
+            throw FichaEnUso(unidad.Ficha);
+
+        // Reserva atómica: de dos inicios de sesión simultáneos con la misma ficha solo uno la obtiene
+        if (!await unidades.ReservarSesionMovilAsync(unidad.Id, agente.Id, ahoraUtc, cancellationToken))
+            throw FichaEnUso(unidad.Ficha);
 
         return jwt.GenerateMovilToken(new MovilUserIdentity(
             agente.Id,
@@ -83,6 +89,10 @@ public class LoginMovilCommandHandler(
             (int)agente.AreaOperativa,
             agente.AccesoTotal));
     }
+
+    /// <summary>La app móvil lo muestra tal cual en una alerta (respuesta 409).</summary>
+    internal static ConflictException FichaEnUso(string ficha)
+        => new($"La ficha {ficha} ya está en uso por otro agente. En caso de necesitar el cambio, comuníquese con la central.");
 
     internal static string Normalizar(string cedula) => new(cedula.Where(char.IsLetterOrDigit).ToArray());
 }

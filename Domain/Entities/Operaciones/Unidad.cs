@@ -34,6 +34,28 @@ public class Unidad : BaseEntityMetadata, IAuditableMetadata
     private readonly List<HistorialDenominacionUnidad> _historialDenominaciones = [];
     public IReadOnlyCollection<HistorialDenominacionUnidad> HistorialDenominaciones => _historialDenominaciones.AsReadOnly();
 
+    /// <summary>
+    /// Agente que tiene la sesión de la app móvil con esta ficha (una sola a la vez). Se reserva al
+    /// iniciar sesión, antes del primer envío de posición, y se libera al cerrar sesión o cuando front
+    /// desk la libera. Se escribe con una actualización atómica (ver IUnidadRepository).
+    /// </summary>
+    public int? SesionMovilAgenteId { get; private set; }
+
+    /// <summary>Cuándo se reservó la sesión de <see cref="SesionMovilAgenteId"/> (UTC).</summary>
+    public DateTime? SesionMovilIniciadaUtc { get; private set; }
+
+    /// <summary>
+    /// Sin envíos de posición, la reserva vence igual que una unidad desconectada: así una sesión que
+    /// nunca llegó a enviar (p. ej. sin permiso de ubicación) no bloquea la ficha para siempre.
+    /// Mientras el agente siga enviando, la posición (<see cref="UnidadPosicion"/>) mantiene la unidad ocupada.
+    /// </summary>
+    public static readonly TimeSpan VigenciaReservaSesion = UnidadPosicion.UmbralDesconectada;
+
+    /// <summary>Otro agente reservó la sesión de esta ficha y la reserva sigue vigente.</summary>
+    public bool SesionMovilTomadaPorOtro(int agenteId, DateTime ahoraUtc)
+        => SesionMovilAgenteId is { } dueno && dueno != agenteId
+           && SesionMovilIniciadaUtc is { } iniciada && ahoraUtc - iniciada < VigenciaReservaSesion;
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public int CreatedBy { get; set; }
