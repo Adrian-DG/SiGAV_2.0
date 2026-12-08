@@ -6,6 +6,7 @@ using Infrastructure.Persistance.Seeding;
 using Presentation.Hubs;
 using Presentation.Middleware;
 using Presentation.OpenApi;
+using Presentation.RateLimiting;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,6 +40,9 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers();
+
+// Límite de solicitudes por unidad (sesión móvil del token); web y anónimos sin límite. Sección RateLimiting:Unidades
+builder.Services.AddUnidadesRateLimiting(builder.Configuration);
 
 // Notificaciones en tiempo real a las unidades (SignalR). El registro de conexiones es en memoria:
 // con varias instancias de la API haría falta un backplane.
@@ -111,6 +115,8 @@ app.UseHttpsRedirection();
 app.UseCors(CorsPolicy);
 
 app.UseAuthentication();
+// Después de la autenticación: la partición sale de los claims del token (sesion/unidadId)
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();
