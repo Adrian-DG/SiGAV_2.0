@@ -27,7 +27,7 @@ public class CreateAgenteCommandHandler(IAgenteRepository agentes, IUnitOfWork u
 {
     public async Task<int> Handle(CreateAgenteCommand request, CancellationToken cancellationToken)
     {
-        var agente = Agente.Crear(
+        var agente = Domain.Entities.Operaciones.Agente.Crear(
             request.Identificacion, request.Nombre, request.Apellido, request.Sexo, request.Institucion,
             request.RangoId, request.AreaOperativa, request.AccesoTotal, request.Especialidad,
             autorizado: true);

@@ -14,7 +14,7 @@ namespace Application.Features.Operaciones.Agentes;
 internal static class AgenteProyecciones
 {
     // La Armada (ARD) usa su propia nomenclatura de rangos (misma regla que Agente.GetRango)
-    public static readonly Expression<Func<Agente, AgenteViewModel>> ToViewModel = a => new AgenteViewModel(
+    public static readonly Expression<Func<Domain.Entities.Operaciones.Agente, AgenteViewModel>> ToViewModel = a => new AgenteViewModel(
         a.Id,
         a.Identificacion,
         a.Nombre,

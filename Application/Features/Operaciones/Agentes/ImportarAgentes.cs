@@ -261,8 +261,8 @@ public class ImportarAgentesCommandHandler(
             else f.RangoId = rango.Id;
         }
 
-        if (f.Especialidad?.Length > Agente.EspecialidadMaxLength)
-            f.Errores.Add($"La especialidad no puede exceder {Agente.EspecialidadMaxLength} caracteres.");
+        if (f.Especialidad?.Length > Domain.Entities.Operaciones.Agente.EspecialidadMaxLength)
+            f.Errores.Add($"La especialidad no puede exceder {Domain.Entities.Operaciones.Agente.EspecialidadMaxLength} caracteres.");
 
         if (f.AccesoTotalTexto is not null)
         {
@@ -301,7 +301,7 @@ public class ImportarAgentesCommandHandler(
 
     // ------------------------------------------------ Cambios
 
-    private void Procesar(FilaImportacion fila, Dictionary<string, Agente> porCedula, Dictionary<int, RangoItem> rangos)
+    private void Procesar(FilaImportacion fila, Dictionary<string, Domain.Entities.Operaciones.Agente> porCedula, Dictionary<int, RangoItem> rangos)
     {
         var sexo = fila.SexoValor!.Value;
         var institucion = fila.InstitucionValor!.Value;
@@ -310,7 +310,7 @@ public class ImportarAgentesCommandHandler(
 
         if (!porCedula.TryGetValue(fila.Identificacion!, out var agente))
         {
-            agente = Agente.Crear(
+            agente = Domain.Entities.Operaciones.Agente.Crear(
                 fila.Identificacion!, fila.Nombre, fila.Apellido, sexo, institucion, rangoId, area,
                 fila.AccesoTotal ?? false, fila.Especialidad, autorizado: true);
             agentes.Add(agente);

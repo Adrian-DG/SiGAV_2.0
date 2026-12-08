@@ -38,7 +38,7 @@ public class UpdateAgenteCommandHandler(IAgenteRepository agentes, IUnitOfWork u
         var agente = await agentes.GetByIdAsync(request.AgenteId, cancellationToken)
             ?? throw new NotFoundException("El agente", request.AgenteId);
 
-        var identificacion = Agente.NormalizarIdentificacion(request.Identificacion);
+        var identificacion = Domain.Entities.Operaciones.Agente.NormalizarIdentificacion(request.Identificacion);
         if (await agentes.ExisteIdentificacionAsync(identificacion, excluirAgenteId: agente.Id, cancellationToken))
             throw new ConflictException($"La cédula '{identificacion}' ya está registrada en otro agente.");
 

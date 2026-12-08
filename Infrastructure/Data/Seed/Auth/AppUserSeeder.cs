@@ -1,5 +1,5 @@
-﻿using Infrastructure.Data.Context;
-using Infrastructure.Identity;
+﻿using Infrastructure.Identity;
+using Infrastructure.Persistance;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using System;

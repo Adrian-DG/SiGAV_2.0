@@ -45,11 +45,3 @@ public class CreateAgenteCommandValidator : AbstractValidator<CreateAgenteComman
 			.GreaterThan(0);
 	}
 }
-
-public class CreateAgenteCommandHandler(IUnitOfWork uow) : IRequestHandler<CreateAgenteCommand>
-{
-	public async Task<Unit> Handle(CreateAgenteCommand request, CancellationToken cancellationToken)
-	{
-		throw new NotImplementedException();
-	}
-}

@@ -43,7 +43,7 @@ public abstract class DatosAgenteValidator<T> : AbstractValidator<T> where T : I
             .GreaterThan(0).WithMessage("El rango es requerido.")
             .MustAsync((id, ct) => db.Rangos.ExisteActivoAsync(id, ct)).WithMessage("El rango especificado no existe.");
         RuleFor(x => x.Especialidad)
-            .MaximumLength(Agente.EspecialidadMaxLength).WithMessage($"La especialidad no puede exceder {Agente.EspecialidadMaxLength} caracteres.");
+            .MaximumLength(Domain.Entities.Operaciones.Agente.EspecialidadMaxLength).WithMessage($"La especialidad no puede exceder {Domain.Entities.Operaciones.Agente.EspecialidadMaxLength} caracteres.");
     }
 
     private static string SoloAlfanumericos(string? valor) => new((valor ?? string.Empty).Where(char.IsLetterOrDigit).ToArray());
