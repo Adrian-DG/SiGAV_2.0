@@ -30,6 +30,8 @@ public static class SesionClaims
     public const string AreaOperativa = "area";
     /// <summary>"true" si el agente tiene acceso total (ve todos los formularios de la app).</summary>
     public const string AccesoTotal = "accesoTotal";
+    /// <summary>Minutos entre envíos automáticos de los eventos que siguen en el teléfono (AppMovil).</summary>
+    public const string EnvioAutomaticoEventosMinutos = "envioEventosMin";
 
     // Componente: segundo agente que opera la unidad (opcional)
     public const string ComponenteId = "componenteId";

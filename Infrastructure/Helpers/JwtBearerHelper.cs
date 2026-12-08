@@ -9,7 +9,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Infrastructure.Helpers;
 
-public class JwtBearerHelper(IOptions<JwtOptions> options, TimeProvider timeProvider) : IJwtBearerHelper
+public class JwtBearerHelper(IOptions<JwtOptions> options, IOptionsMonitor<AppMovilOptions> appMovil, TimeProvider timeProvider) : IJwtBearerHelper
 {
     private readonly JwtOptions _options = options.Value;
     private readonly JsonWebTokenHandler _handler = new();
@@ -46,6 +46,9 @@ public class JwtBearerHelper(IOptions<JwtOptions> options, TimeProvider timeProv
             new(SesionClaims.Ficha, identity.Ficha),
             new(SesionClaims.AreaOperativa, identity.AreaOperativa.ToString(CultureInfo.InvariantCulture)),
             new(SesionClaims.AccesoTotal, identity.AccesoTotal ? "true" : "false", ClaimValueTypes.Boolean),
+            // Valor actual (IOptionsMonitor): un cambio en appsettings aplica sin reiniciar la API
+            new(SesionClaims.EnvioAutomaticoEventosMinutos,
+                appMovil.CurrentValue.EnvioAutomaticoEventosMinutos.ToString(CultureInfo.InvariantCulture), ClaimValueTypes.Integer32),
         };
 
         if (identity.Componente is { } componente)
