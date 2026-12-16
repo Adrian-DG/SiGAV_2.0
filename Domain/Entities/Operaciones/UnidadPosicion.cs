@@ -99,6 +99,17 @@ public class UnidadPosicion
 
     public OcupacionAgentes Ocupacion => new(AgenteOcupadoEnDispositivo, ComponenteOcupadoEnDispositivo);
 
+    /// <summary>
+    /// La app informa solo la ocupación, sin lectura de GPS, en cuanto registra, cierra o envía un evento: así el
+    /// call center no espera al próximo envío de posición. Solo vale para la sesión vigente (mismo agente y
+    /// componente); devuelve false si no cambió nada.
+    /// </summary>
+    public bool ActualizarOcupacion(int agenteId, int? componenteId, OcupacionAgentes ocupacion)
+    {
+        if (!SesionActiva || AgenteId != agenteId || ComponenteId != componenteId) return false;
+        return CambiarOcupacion(ocupacion);
+    }
+
     public void CerrarSesion(DateTime ahoraUtc)
     {
         SesionActiva = false;

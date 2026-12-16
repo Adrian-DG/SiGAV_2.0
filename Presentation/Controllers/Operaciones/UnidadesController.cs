@@ -122,6 +122,18 @@ public class UnidadesController(IMediator mediator) : GenericController(mediator
     public async Task<IActionResult> ReportarPosicion([FromBody] ReportarPosicionCommand command, CancellationToken cancellationToken)
         => Ok(await Mediator.Send(command, cancellationToken));
 
+    /// <summary>
+    /// App móvil: qué agentes de la sesión atienden un evento que solo está en el dispositivo. Se envía en cuanto
+    /// cambia, sin GPS (no cuenta en el límite del reporte de posición). 401: la sesión fue cerrada.
+    /// </summary>
+    [Authorize(Policy = SesionPolicies.Movil)]
+    [HttpPut("ocupacion")]
+    public async Task<IActionResult> ReportarOcupacion([FromBody] ReportarOcupacionCommand command, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(command, cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>Mapa del front desk: última posición de cada unidad, con su agente, denominación y estado de conexión.</summary>
     [RequierePermiso(Permisos.UnidadesVer)]
     [HttpGet("posiciones")]

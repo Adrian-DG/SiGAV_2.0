@@ -123,9 +123,7 @@ public class DesignarApoyoCommandHandler(
         var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
             ?? throw new NotFoundException("La unidad", request.UnidadId);
 
-        var disponibilidad = (await DisponibilidadUnidades.CalcularAsync(db, conexiones, ahoraUtc, request.UnidadId, cancellationToken))
-            .FirstOrDefault()
-            ?? throw new ConflictException("La unidad no tiene una sesión abierta en la app: no puede recibir la solicitud.");
+        var disponibilidad = await DisponibilidadUnidades.ObtenerAsync(db, conexiones, ahoraUtc, request.UnidadId, "recibir la solicitud", cancellationToken);
         TipoApoyoEnum tipo = disponibilidad.EsAmbulancia ? TipoApoyoEnum.Ambulancia
             : disponibilidad.EsGrua ? TipoApoyoEnum.Grua
             : throw new ConflictException($"La unidad {disponibilidad.Ficha} no es una ambulancia ni una grúa.");
@@ -135,21 +133,11 @@ public class DesignarApoyoCommandHandler(
         if (evento.Unidades.Any(u => u.UnidadId == request.UnidadId))
             throw new ConflictException("La unidad ya participa en el evento.");
 
-        AgenteDisponibilidadViewModel agente;
-        if (request.AgenteId is { } agenteId)
-        {
-            agente = disponibilidad.Agentes.FirstOrDefault(a => a.AgenteId == agenteId)
-                ?? throw new ConflictException($"El agente indicado no opera la {nombre} {disponibilidad.Ficha} en esta sesión.");
-            if (!agente.Disponible)
-                throw new ConflictException((agente.EventoId is { } otro
-                    ? $"{agente.Rango} {agente.Nombre} ya atiende el evento No. {otro}."
-                    : $"{agente.Rango} {agente.Nombre} ya atiende un evento registrado en la app.").Trim());
-        }
-        else
-        {
-            agente = disponibilidad.Agentes.FirstOrDefault(a => a.Disponible)
-                ?? throw new ConflictException($"La {nombre} {disponibilidad.Ficha} no está disponible: su personal atiende otro evento.");
-        }
+        var agente = DisponibilidadUnidades.ElegirAgente(
+            disponibilidad,
+            request.AgenteId,
+            $"{nombre} {disponibilidad.Ficha}",
+            sinLibres: $"La {nombre} {disponibilidad.Ficha} no está disponible: su personal atiende otro evento.");
 
         evento.AgregarUnidadApoyo(unidad, agente.AgenteId, ahoraUtc, yaLlego: false, tipo);
         // El apoyo designado debe confirmar desde la app que vio el aviso (o marcar «Llegué»)
@@ -164,47 +152,34 @@ public class DesignarApoyoCommandHandler(
             throw new ConflictException($"La {nombre} {unidad.Ficha} acaba de recibir otro evento. Actualice la lista y vuelva a intentar.");
         }
 
-        var tipos = await db.EventoTiposEvento
-            .Where(t => t.EventoId == evento.Id)
-            .Select(t => t.TipoEvento!.Nombre)
-            .Distinct()
-            .OrderBy(n => n)
-            .ToListAsync(cancellationToken);
-        var mensaje = string.Join(", ", tipos) + (evento.Direccion is { } direccion ? $" · {direccion}" : string.Empty);
-
-        var notificada = await NotificarAsync(
-            unidad.Id,
-            new NotificacionUnidad(TiposNotificacion.ApoyoSolicitado, $"{TiposApoyo.Titulo(tipo)} solicitada · evento No. {evento.Id}", mensaje, ahoraUtc, evento.Id, agente.AgenteId),
+        var notificada = await AvisosEvento.NotificarAsync(
+            conexiones,
+            notificador,
+            [unidad.Id],
+            new NotificacionUnidad(
+                TiposNotificacion.ApoyoSolicitado,
+                $"{TiposApoyo.Titulo(tipo)} solicitada · evento No. {evento.Id}",
+                await AvisosEvento.ResumenAsync(db, evento.Id, evento.Direccion, cancellationToken),
+                ahoraUtc,
+                evento.Id,
+                agente.AgenteId),
             cancellationToken);
 
-        // La unidad principal (la que pidió el apoyo) sabe qué unidad va en camino
+        // La unidad principal (la que pidió el apoyo) sabe qué unidad le asignaron
         var principal = evento.UnidadPrincipal;
-        await NotificarAsync(
-            principal.UnidadId,
+        await AvisosEvento.NotificarAsync(
+            conexiones,
+            notificador,
+            [principal.UnidadId],
             new NotificacionUnidad(
                 TiposNotificacion.ApoyoDesignado,
                 $"{TiposApoyo.Titulo(tipo)} designada · evento No. {evento.Id}",
-                $"La {nombre} {unidad.Ficha} va en camino al lugar.",
+                $"Se designó la {nombre} {unidad.Ficha} para el evento.",
                 ahoraUtc,
                 evento.Id,
                 principal.AgenteId),
             cancellationToken);
 
         return new DesignarApoyoResult(evento.Id, unidad.Id, unidad.Ficha, agente.AgenteId, tipo, notificada);
-    }
-
-    /// <summary>La designación ya quedó guardada: si la notificación falla, la unidad la ve en sus eventos asignados.</summary>
-    private async Task<bool> NotificarAsync(int unidadId, NotificacionUnidad notificacion, CancellationToken cancellationToken)
-    {
-        if (!conexiones.EstaConectada(unidadId)) return false;
-        try
-        {
-            await notificador.NotificarUnidadesAsync([unidadId], notificacion, cancellationToken);
-            return true;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
     }
 }

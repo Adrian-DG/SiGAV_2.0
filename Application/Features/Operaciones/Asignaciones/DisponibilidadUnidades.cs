@@ -1,5 +1,6 @@
 using Application.Contracts;
 using Application.Contracts.Notificaciones;
+using Application.Exceptions;
 using Domain.Entities.Operaciones;
 using Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -146,6 +147,47 @@ internal static class DisponibilidadUnidades
             .ThenBy(u => u.Estado)
             .ThenBy(u => u.Ficha)
             .ToList();
+    }
+
+    /// <summary>
+    /// La unidad que recibirá un evento, con sus agentes. 409 si no tiene sesión abierta en la app;
+    /// <paramref name="paraQue"/> completa el mensaje (p. ej. "recibir eventos").
+    /// </summary>
+    public static async Task<UnidadDisponibilidadViewModel> ObtenerAsync(
+        IReadDbContext db,
+        IConexionesUnidades conexiones,
+        DateTime ahoraUtc,
+        int unidadId,
+        string paraQue,
+        CancellationToken cancellationToken)
+        => (await CalcularAsync(db, conexiones, ahoraUtc, unidadId, cancellationToken)).FirstOrDefault()
+           ?? throw new ConflictException($"La unidad no tiene una sesión abierta en la app: no puede {paraQue}.");
+
+    /// <summary>
+    /// El agente que atenderá el evento: el indicado, si opera la unidad y está libre, o el primero libre (el de
+    /// la sesión antes que su componente). <paramref name="unidadTexto"/>: cómo se nombra la unidad en los
+    /// mensajes (p. ej. "unidad A-123", "ambulancia B-45"); <paramref name="sinLibres"/>: mensaje si no queda
+    /// ninguno libre. <paramref name="eventoPropio"/>: un agente ocupado en este mismo evento sí puede recibirlo
+    /// (reasignar a una unidad que ya participa).
+    /// </summary>
+    public static AgenteDisponibilidadViewModel ElegirAgente(
+        UnidadDisponibilidadViewModel unidad,
+        int? agenteId,
+        string unidadTexto,
+        string? sinLibres = null,
+        int? eventoPropio = null)
+    {
+        if (agenteId is null)
+            return unidad.Agentes.FirstOrDefault(a => a.Disponible)
+                ?? throw new ConflictException(sinLibres ?? $"La {unidadTexto} no tiene agentes disponibles: todos atienden un evento.");
+
+        var agente = unidad.Agentes.FirstOrDefault(a => a.AgenteId == agenteId)
+            ?? throw new ConflictException($"El agente indicado no opera la {unidadTexto} en esta sesión.");
+        if (!agente.Disponible && (eventoPropio is null || agente.EventoId != eventoPropio))
+            throw new ConflictException((agente.EventoId is { } eventoId
+                ? $"{agente.Rango} {agente.Nombre} ya atiende el evento No. {eventoId}."
+                : $"{agente.Rango} {agente.Nombre} ya atiende un evento registrado en la app.").Trim());
+        return agente;
     }
 
     private static AgenteDisponibilidadViewModel Agente(int agenteId, string nombre, string? rango, bool esComponente, int? eventoId, bool ocupadoEnDispositivo)

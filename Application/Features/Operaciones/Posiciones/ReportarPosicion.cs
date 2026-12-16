@@ -1,6 +1,7 @@
 using Application.Contracts;
 using Application.Contracts.Notificaciones;
 using Application.Exceptions;
+using Application.Features.Operaciones.Eventos;
 using Domain.Entities.Operaciones;
 using Domain.Enums;
 using Domain.Repositories;
@@ -143,8 +144,7 @@ public class ReportarPosicionCommandHandler(
         return pendientes
             .Select(p =>
             {
-                var mensaje = string.Join(", ", tipos[p.EventoId].Distinct().Order())
-                    + (p.Direccion is { } direccion ? $" · {direccion}" : string.Empty);
+                var mensaje = AvisosEvento.Resumen(tipos[p.EventoId], p.Direccion);
                 return p.Rol == RolUnidadEventoEnum.Principal
                     ? new AvisoPendienteViewModel(p.EventoId, TiposNotificacion.EventoAsignado, $"Evento asignado No. {p.EventoId}", mensaje, p.AvisadaUtc)
                     : new AvisoPendienteViewModel(p.EventoId, TiposNotificacion.ApoyoSolicitado, $"Apoyo solicitado · evento No. {p.EventoId}", mensaje, p.AvisadaUtc);

@@ -30,6 +30,9 @@ public class GetUnidadesDisponiblesQueryHandler(IReadDbContext db, IConexionesUn
 /// (el de la sesión antes que su componente).
 /// <see cref="RequestId"/>: clave que genera el front desk por envío del formulario; un reintento (doble
 /// clic, respuesta perdida) devuelve el evento ya creado en lugar de crear otro.
+/// <see cref="FechaHoraReporteUtc"/>: cuándo llegó el reporte (el front desk envía cuándo abrió el formulario,
+/// es decir, cuándo atendió la llamada); sin indicar, la hora de guardado. Así el tiempo de despacho
+/// (reporte → asignación) incluye el tiempo en tomar los datos.
 /// </summary>
 public record AsignarEventoCommand(
     decimal Latitud,
@@ -42,7 +45,8 @@ public record AsignarEventoCommand(
     string? Direccion = null,
     string? Comentario = null,
     CanalReporteEnum CanalReporte = CanalReporteEnum.CallCenter,
-    Guid? RequestId = null) : IRequest<AsignarEventoResult>;
+    Guid? RequestId = null,
+    DateTime? FechaHoraReporteUtc = null) : IRequest<AsignarEventoResult>;
 
 /// <summary>
 /// <see cref="Notificada"/>: la unidad tenía la app conectada y se le envió la notificación.
@@ -55,7 +59,13 @@ public class AsignarEventoCommandValidator : AbstractValidator<AsignarEventoComm
 {
     private const int MaxTipos = 20;
 
-    public AsignarEventoCommandValidator(IReadDbContext db)
+    /// <summary>
+    /// Un formulario abierto más tiempo que esto no es un reporte en curso: para registrar uno viejo se corrige
+    /// la hora después (corrección con motivo, que queda en el historial).
+    /// </summary>
+    public static readonly TimeSpan AntiguedadMaximaReporte = TimeSpan.FromHours(12);
+
+    public AsignarEventoCommandValidator(IReadDbContext db, TimeProvider timeProvider)
     {
         RuleFor(x => x.Latitud).InclusiveBetween(-90, 90).WithMessage("La latitud debe estar entre -90 y 90.");
         RuleFor(x => x.Longitud).InclusiveBetween(-180, 180).WithMessage("La longitud debe estar entre -180 y 180.");
@@ -78,6 +88,12 @@ public class AsignarEventoCommandValidator : AbstractValidator<AsignarEventoComm
             .IsInEnum().WithMessage("El canal de reporte no es válido.")
             .NotEqual(CanalReporteEnum.AgenteCampo).WithMessage("Un evento asignado no puede tener el canal Agente en campo.");
         RuleFor(x => x.RequestId).NotEqual(Guid.Empty).WithMessage("La clave de idempotencia (requestId) no es válida.");
+        // El futuro lo rechaza el dominio (con la tolerancia de reloj)
+        RuleFor(x => x.FechaHoraReporteUtc!.Value)
+            .Must(f => timeProvider.GetUtcNow().UtcDateTime - f.ToUniversalTime() <= AntiguedadMaximaReporte)
+            .WithName("FechaHoraReporteUtc")
+            .WithMessage($"La hora del reporte no puede tener más de {AntiguedadMaximaReporte.TotalHours:0} horas.")
+            .When(x => x.FechaHoraReporteUtc.HasValue);
     }
 }
 
@@ -103,25 +119,8 @@ public class AsignarEventoCommandHandler(
         var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
             ?? throw new NotFoundException("La unidad", request.UnidadId);
 
-        var disponibilidad = (await DisponibilidadUnidades.CalcularAsync(db, conexiones, ahoraUtc, request.UnidadId, cancellationToken))
-            .FirstOrDefault()
-            ?? throw new ConflictException("La unidad no tiene una sesión abierta en la app: no puede recibir eventos.");
-
-        AgenteDisponibilidadViewModel agente;
-        if (request.AgenteId is { } agenteId)
-        {
-            agente = disponibilidad.Agentes.FirstOrDefault(a => a.AgenteId == agenteId)
-                ?? throw new ConflictException($"El agente indicado no opera la unidad {disponibilidad.Ficha} en esta sesión.");
-            if (!agente.Disponible)
-                throw new ConflictException((agente.EventoId is { } eventoId
-                    ? $"{agente.Rango} {agente.Nombre} ya atiende el evento No. {eventoId}."
-                    : $"{agente.Rango} {agente.Nombre} ya atiende un evento registrado en la app.").Trim());
-        }
-        else
-        {
-            agente = disponibilidad.Agentes.FirstOrDefault(a => a.Disponible)
-                ?? throw new ConflictException($"La unidad {disponibilidad.Ficha} no tiene agentes disponibles: todos atienden un evento.");
-        }
+        var disponibilidad = await DisponibilidadUnidades.ObtenerAsync(db, conexiones, ahoraUtc, request.UnidadId, "recibir eventos", cancellationToken);
+        var agente = DisponibilidadUnidades.ElegirAgente(disponibilidad, request.AgenteId, $"unidad {disponibilidad.Ficha}");
 
         var evento = Evento.Registrar(
             request.RequestId,
@@ -131,7 +130,7 @@ public class AsignarEventoCommandHandler(
             request.TramoId ?? unidad.Denominacion?.TramoId,
             request.Direccion,
             request.Comentario,
-            ahoraUtc,
+            request.FechaHoraReporteUtc ?? ahoraUtc,
             request.TipoEventoIds,
             unidad,
             agente.AgenteId,
@@ -160,16 +159,17 @@ public class AsignarEventoCommandHandler(
             throw new ConflictException($"La unidad {unidad.Ficha} acaba de recibir otro evento. Actualice la lista de unidades y vuelva a intentar.");
         }
 
-        var tipos = await db.TiposEvento
-            .Where(t => request.TipoEventoIds.Contains(t.Id))
-            .OrderBy(t => t.Nombre)
-            .Select(t => t.Nombre)
-            .ToListAsync(cancellationToken);
-        var mensaje = string.Join(", ", tipos) + (evento.Direccion is { } direccion ? $" · {direccion}" : string.Empty);
-
-        var notificada = await NotificarAsync(
+        var notificada = await AvisosEvento.NotificarAsync(
+            conexiones,
+            notificador,
             [unidad.Id],
-            new NotificacionUnidad(TiposNotificacion.EventoAsignado, $"Evento asignado No. {evento.Id}", mensaje, ahoraUtc, evento.Id, agente.AgenteId),
+            new NotificacionUnidad(
+                TiposNotificacion.EventoAsignado,
+                $"Evento asignado No. {evento.Id}",
+                await AvisosEvento.ResumenAsync(db, evento.Id, evento.Direccion, cancellationToken),
+                ahoraUtc,
+                evento.Id,
+                agente.AgenteId),
             cancellationToken);
 
         return new AsignarEventoResult(evento.Id, unidad.Id, agente.AgenteId, notificada);
@@ -184,24 +184,6 @@ public class AsignarEventoCommandHandler(
             .FirstOrDefaultAsync(cancellationToken)
             ?? throw new ConflictException($"La clave de la solicitud ya se usó en el evento No. {eventoId}.");
         return new AsignarEventoResult(eventoId, principal.UnidadId, principal.AgenteId, conexiones.EstaConectada(principal.UnidadId), EsDuplicado: true);
-    }
-
-    /// <summary>
-    /// El evento ya quedó guardado: un fallo al notificar no lo deshace (la app igual lo ve al
-    /// consultar sus eventos asignados).
-    /// </summary>
-    private async Task<bool> NotificarAsync(IReadOnlyCollection<int> unidadIds, NotificacionUnidad notificacion, CancellationToken cancellationToken)
-    {
-        if (!unidadIds.Any(conexiones.EstaConectada)) return false;
-        try
-        {
-            await notificador.NotificarUnidadesAsync(unidadIds, notificacion, cancellationToken);
-            return true;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
     }
 }
 

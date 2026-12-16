@@ -203,23 +203,8 @@ public class ReasignarEventoCommandHandler(
             && (request.AgenteId is null || request.AgenteId == participa.AgenteId))
             return participa.AgenteId;
 
-        var disponibilidad = (await DisponibilidadUnidades.CalcularAsync(db, conexiones, ahoraUtc, request.UnidadId, cancellationToken))
-            .FirstOrDefault()
-            ?? throw new ConflictException("La unidad no tiene una sesión abierta en la app: no puede recibir el evento.");
-
-        if (request.AgenteId is { } agenteId)
-        {
-            var agente = disponibilidad.Agentes.FirstOrDefault(a => a.AgenteId == agenteId)
-                ?? throw new ConflictException($"El agente indicado no opera la unidad {disponibilidad.Ficha} en esta sesión.");
-            if (!agente.Disponible && agente.EventoId != evento.Id)
-                throw new ConflictException((agente.EventoId is { } otro
-                    ? $"{agente.Rango} {agente.Nombre} ya atiende el evento No. {otro}."
-                    : $"{agente.Rango} {agente.Nombre} ya atiende un evento registrado en la app.").Trim());
-            return agente.AgenteId;
-        }
-
-        return (disponibilidad.Agentes.FirstOrDefault(a => a.Disponible)
-            ?? throw new ConflictException($"La unidad {disponibilidad.Ficha} no tiene agentes disponibles: todos atienden un evento.")).AgenteId;
+        var disponibilidad = await DisponibilidadUnidades.ObtenerAsync(db, conexiones, ahoraUtc, request.UnidadId, "recibir el evento", cancellationToken);
+        return DisponibilidadUnidades.ElegirAgente(disponibilidad, request.AgenteId, $"unidad {disponibilidad.Ficha}", eventoPropio: evento.Id).AgenteId;
     }
 }
 
@@ -287,59 +272,6 @@ public static class PrioridadesEvento
         PrioridadEventoEnum.Alta => "alta",
         _ => "normal"
     };
-}
-
-// ---------------------------------------------------------------- Avisos
-
-internal static class AvisosEvento
-{
-    /// <summary>
-    /// El cambio ya quedó guardado: si el aviso falla, las unidades lo ven al refrescar sus eventos
-    /// asignados. Devuelve si alguna estaba conectada y se le envió.
-    /// </summary>
-    public static async Task<bool> NotificarAsync(
-        IConexionesUnidades conexiones,
-        INotificadorUnidades notificador,
-        IReadOnlyCollection<int> unidadIds,
-        NotificacionUnidad notificacion,
-        CancellationToken cancellationToken)
-    {
-        if (!unidadIds.Any(conexiones.EstaConectada)) return false;
-        try
-        {
-            await notificador.NotificarUnidadesAsync(unidadIds, notificacion, cancellationToken);
-            return true;
-        }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>La nueva unidad responsable recibe el evento como asignado; la anterior, que ya no lo atiende.</summary>
-    public static async Task<bool> NotificarCambioUnidadAsync(
-        IConexionesUnidades conexiones,
-        INotificadorUnidades notificador,
-        Evento evento,
-        int unidadAnteriorId,
-        string fichaNueva,
-        int agenteId,
-        DateTime ahoraUtc,
-        string mensajeNueva,
-        string mensajeAnterior,
-        CancellationToken cancellationToken)
-    {
-        var principal = evento.UnidadPrincipal.UnidadId;
-        var notificada = await NotificarAsync(conexiones, notificador, [principal],
-            new NotificacionUnidad(TiposNotificacion.EventoAsignado, $"Evento asignado No. {evento.Id}", mensajeNueva, ahoraUtc, evento.Id, agenteId),
-            cancellationToken);
-
-        await NotificarAsync(conexiones, notificador, [unidadAnteriorId],
-            new NotificacionUnidad(TiposNotificacion.EventoReasignado, $"Evento No. {evento.Id} a cargo de {fichaNueva}", mensajeAnterior, ahoraUtc, evento.Id),
-            cancellationToken);
-
-        return notificada;
-    }
 }
 
 // ---------------------------------------------------------------- Servicio de grúa
