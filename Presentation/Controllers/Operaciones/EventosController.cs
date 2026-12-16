@@ -164,6 +164,18 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
     public async Task<IActionResult> DesignarApoyo([FromRoute] int id, [FromBody] DesignarApoyoRequest request, CancellationToken cancellationToken)
         => Ok(await Mediator.Send(new DesignarApoyoCommand(id, request.UnidadId, request.AgenteId), cancellationToken));
 
+    /// <summary>
+    /// Acuse de recibo (solo app): la unidad vio el aviso de la central (evento asignado, reasignado o apoyo
+    /// designado). Idempotente: repetirlo no cambia la hora. Marcar «Llegué» también cuenta como acuse.
+    /// </summary>
+    [Authorize(Policy = SesionPolicies.Movil)]
+    [HttpPatch("{id:int}/recibido")]
+    public async Task<IActionResult> ConfirmarRecibido([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(new ConfirmarRecibidoEventoCommand(id), cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>La unidad de apoyo solicitada llegó al lugar (solo app; el estado del evento no cambia).</summary>
     [Authorize(Policy = SesionPolicies.Movil)]
     [HttpPatch("{id:int}/llegada-apoyo")]

@@ -60,6 +60,31 @@ public class ConfirmarLlegadaApoyoCommandHandler(
     }
 }
 
+// Command (app): la unidad confirma que vio el aviso de la central (evento asignado, reasignado o apoyo designado).
+// Idempotente: sin acuse pendiente no cambia nada, así la app puede repetirlo sin riesgo (cola, reintentos).
+public record ConfirmarRecibidoEventoCommand(int EventoId) : IRequest;
+
+public class ConfirmarRecibidoEventoCommandHandler(
+    IEventoRepository eventos,
+    ICurrentUserService currentUser,
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<ConfirmarRecibidoEventoCommand, Unit>
+{
+    public async Task<Unit> Handle(ConfirmarRecibidoEventoCommand request, CancellationToken cancellationToken)
+    {
+        var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)
+            ?? throw new ForbiddenException("Solo la unidad confirma desde la app que vio el evento.");
+
+        var evento = await eventos.GetByIdAsync(request.EventoId, cancellationToken)
+            ?? throw new NotFoundException("El evento", request.EventoId);
+        EventoAcceso.AsegurarParticipa(evento, currentUser);
+
+        if (evento.ConfirmarRecibido(unidadId, timeProvider.GetUtcNow().UtcDateTime))
+            await uow.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
 // Command (app): la unidad de apoyo terminó su parte (p. ej. la ambulancia trasladó al paciente) y queda
 // libre. Se admite con el evento completado: la ambulancia puede terminar después que la principal.
 public record RetirarApoyoCommand(int EventoId) : IRequest;

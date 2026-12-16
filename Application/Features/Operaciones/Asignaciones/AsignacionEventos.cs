@@ -125,6 +125,8 @@ public class AsignarEventoCommandHandler(
 
         await PrioridadEvento.AplicarAsync(db, evento, ahoraUtc, cancellationToken);
         evento.ConfirmarRegistro(ahoraUtc);
+        // La central espera que la unidad confirme desde la app que vio el evento (PATCH /eventos/{id}/recibido)
+        evento.EsperarAcuse(unidad.Id, ahoraUtc);
 
         eventos.Add(evento);
         await uow.SaveChangesAsync(cancellationToken);

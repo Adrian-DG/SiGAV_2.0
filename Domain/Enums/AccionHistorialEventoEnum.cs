@@ -37,5 +37,8 @@ public enum AccionHistorialEventoEnum
     ServicioGrua = 16,
 
     Completado = 17,
-    Anulado = 18
+    Anulado = 18,
+
+    /// <summary>La unidad confirmó desde la app que vio el aviso de la central (asignación, reasignación o apoyo).</summary>
+    Recibido = 19
 }

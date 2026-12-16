@@ -29,7 +29,12 @@ public record EventoListItemViewModel(
     int? AgenteId,
     bool SolicitandoApoyo = false,
     IReadOnlyList<TipoApoyoEnum>? ApoyosPendientes = null,
-    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal);
+    PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal,
+    /// <summary>
+    /// Evento abierto cuya unidad principal aún no confirma que vio el aviso de la central: desde cuándo se le
+    /// avisó (UTC). Null si ya lo vio o no tenía que confirmarlo.
+    /// </summary>
+    DateTime? SinAcuseDesde = null);
 
 public record EventoDetalleViewModel(
     int Id,
@@ -83,7 +88,11 @@ public record EventoUnidadViewModel(
     string Agente,
     DateTime? FechaHoraSolicitado = null,
     DateTime? FechaHoraLlegada = null,
-    DateTime? FechaHoraRetirada = null);
+    DateTime? FechaHoraRetirada = null,
+    /// <summary>Cuándo la central le avisó (asignación, reasignación o apoyo designado); null si no tenía que confirmar.</summary>
+    DateTime? FechaHoraAvisada = null,
+    /// <summary>Cuándo la unidad confirmó desde la app que vio el aviso; null = aún no.</summary>
+    DateTime? FechaHoraRecibido = null);
 
 public record EventoCiudadanoViewModel(
     int Id,
