@@ -112,15 +112,15 @@ public class UnidadesController(IMediator mediator) : GenericController(mediator
         return NoContent();
     }
 
-    /// <summary>App móvil: posición actual de la unidad de la sesión (cada ~30 s). 403: la unidad ya no puede operar; 409: otro agente la opera.</summary>
+    /// <summary>
+    /// App móvil: posición actual de la unidad de la sesión (cada ~30 s). Responde los avisos de la central que
+    /// la unidad aún no confirmó. 403: la unidad ya no puede operar; 409: otro agente la opera.
+    /// </summary>
     [Authorize(Policy = SesionPolicies.Movil)]
     [HttpPost("posicion")]
     [EnableRateLimiting(UnidadesRateLimitingExtensions.PosicionPolicy)]
     public async Task<IActionResult> ReportarPosicion([FromBody] ReportarPosicionCommand command, CancellationToken cancellationToken)
-    {
-        await Mediator.Send(command, cancellationToken);
-        return NoContent();
-    }
+        => Ok(await Mediator.Send(command, cancellationToken));
 
     /// <summary>Mapa del front desk: última posición de cada unidad, con su agente, denominación y estado de conexión.</summary>
     [RequierePermiso(Permisos.UnidadesVer)]

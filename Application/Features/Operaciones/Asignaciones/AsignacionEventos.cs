@@ -28,6 +28,8 @@ public class GetUnidadesDisponiblesQueryHandler(IReadDbContext db, IConexionesUn
 /// ve en la app (GET /eventos/asignados) y recibe una notificación si está conectada.
 /// <see cref="AgenteId"/>: el agente de la unidad que lo atiende; sin indicar, el primero libre
 /// (el de la sesión antes que su componente).
+/// <see cref="RequestId"/>: clave que genera el front desk por envío del formulario; un reintento (doble
+/// clic, respuesta perdida) devuelve el evento ya creado en lugar de crear otro.
 /// </summary>
 public record AsignarEventoCommand(
     decimal Latitud,
@@ -39,10 +41,15 @@ public record AsignarEventoCommand(
     int? TramoId = null,
     string? Direccion = null,
     string? Comentario = null,
-    CanalReporteEnum CanalReporte = CanalReporteEnum.CallCenter) : IRequest<AsignarEventoResult>;
+    CanalReporteEnum CanalReporte = CanalReporteEnum.CallCenter,
+    Guid? RequestId = null) : IRequest<AsignarEventoResult>;
 
-/// <summary><see cref="Notificada"/>: la unidad tenía la app conectada y se le envió la notificación.</summary>
-public record AsignarEventoResult(int Id, int UnidadId, int AgenteId, bool Notificada);
+/// <summary>
+/// <see cref="Notificada"/>: la unidad tenía la app conectada y se le envió la notificación.
+/// <see cref="EsDuplicado"/>: reintento con un <c>requestId</c> ya usado; es el evento creado antes
+/// (no se vuelve a notificar: <see cref="Notificada"/> indica si la unidad está conectada ahora).
+/// </summary>
+public record AsignarEventoResult(int Id, int UnidadId, int AgenteId, bool Notificada, bool EsDuplicado = false);
 
 public class AsignarEventoCommandValidator : AbstractValidator<AsignarEventoCommand>
 {
@@ -70,6 +77,7 @@ public class AsignarEventoCommandValidator : AbstractValidator<AsignarEventoComm
         RuleFor(x => x.CanalReporte)
             .IsInEnum().WithMessage("El canal de reporte no es válido.")
             .NotEqual(CanalReporteEnum.AgenteCampo).WithMessage("Un evento asignado no puede tener el canal Agente en campo.");
+        RuleFor(x => x.RequestId).NotEqual(Guid.Empty).WithMessage("La clave de idempotencia (requestId) no es válida.");
     }
 }
 
@@ -84,7 +92,16 @@ public class AsignarEventoCommandHandler(
 {
     public async Task<AsignarEventoResult> Handle(AsignarEventoCommand request, CancellationToken cancellationToken)
     {
+        // Reintento de un envío ya registrado: se devuelve el mismo evento
+        if (request.RequestId is { } requestId
+            && await eventos.GetIdByRequestIdAsync(requestId, cancellationToken) is { } existente)
+            return await DuplicadoAsync(existente, cancellationToken);
+
         var ahoraUtc = timeProvider.GetUtcNow().UtcDateTime;
+
+        // La unidad se lee antes que la disponibilidad: su versión de asignación es la que se compara al guardar
+        var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
+            ?? throw new NotFoundException("La unidad", request.UnidadId);
 
         var disponibilidad = (await DisponibilidadUnidades.CalcularAsync(db, conexiones, ahoraUtc, request.UnidadId, cancellationToken))
             .FirstOrDefault()
@@ -106,11 +123,8 @@ public class AsignarEventoCommandHandler(
                 ?? throw new ConflictException($"La unidad {disponibilidad.Ficha} no tiene agentes disponibles: todos atienden un evento.");
         }
 
-        var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
-            ?? throw new NotFoundException("La unidad", request.UnidadId);
-
         var evento = Evento.Registrar(
-            requestId: null,
+            request.RequestId,
             request.CanalReporte,
             new Coordenada(request.Latitud, request.Longitud),
             request.MunicipioId,
@@ -127,9 +141,24 @@ public class AsignarEventoCommandHandler(
         evento.ConfirmarRegistro(ahoraUtc);
         // La central espera que la unidad confirme desde la app que vio el evento (PATCH /eventos/{id}/recibido)
         evento.EsperarAcuse(unidad.Id, ahoraUtc);
+        unidad.RegistrarAsignacion();
 
         eventos.Add(evento);
-        await uow.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await uow.SaveChangesAsync(cancellationToken);
+        }
+        catch (DuplicateKeyException) when (request.RequestId is { } rid)
+        {
+            // Dos envíos simultáneos con la misma clave: el otro ganó la carrera
+            var ganador = await eventos.GetIdByRequestIdAsync(rid, cancellationToken);
+            if (ganador is null) throw;
+            return await DuplicadoAsync(ganador.Value, cancellationToken);
+        }
+        catch (ConcurrencyException)
+        {
+            throw new ConflictException($"La unidad {unidad.Ficha} acaba de recibir otro evento. Actualice la lista de unidades y vuelva a intentar.");
+        }
 
         var tipos = await db.TiposEvento
             .Where(t => request.TipoEventoIds.Contains(t.Id))
@@ -144,6 +173,17 @@ public class AsignarEventoCommandHandler(
             cancellationToken);
 
         return new AsignarEventoResult(evento.Id, unidad.Id, agente.AgenteId, notificada);
+    }
+
+    /// <summary>El evento ya creado con esa clave, con su unidad responsable actual.</summary>
+    private async Task<AsignarEventoResult> DuplicadoAsync(int eventoId, CancellationToken cancellationToken)
+    {
+        var principal = await db.EventoUnidades
+            .Where(u => u.EventoId == eventoId && u.Rol == RolUnidadEventoEnum.Principal && u.RetiradaUtc == null)
+            .Select(u => new { u.UnidadId, u.AgenteId })
+            .FirstOrDefaultAsync(cancellationToken)
+            ?? throw new ConflictException($"La clave de la solicitud ya se usó en el evento No. {eventoId}.");
+        return new AsignarEventoResult(eventoId, principal.UnidadId, principal.AgenteId, conexiones.EstaConectada(principal.UnidadId), EsDuplicado: true);
     }
 
     /// <summary>

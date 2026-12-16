@@ -85,6 +85,32 @@ public class ConfirmarRecibidoEventoCommandHandler(
     }
 }
 
+// Command (app): la unidad sale hacia el lugar (la principal de un evento pendiente o un apoyo solicitado).
+// Cuenta como acuse. Idempotente: si ya estaba en camino no cambia nada (cola, reintentos).
+public record MarcarEnCaminoEventoCommand(int EventoId) : IRequest;
+
+public class MarcarEnCaminoEventoCommandHandler(
+    IEventoRepository eventos,
+    ICurrentUserService currentUser,
+    IUnitOfWork uow,
+    TimeProvider timeProvider) : IRequestHandler<MarcarEnCaminoEventoCommand, Unit>
+{
+    public async Task<Unit> Handle(MarcarEnCaminoEventoCommand request, CancellationToken cancellationToken)
+    {
+        var unidadId = EventoAcceso.UnidadDeAlcance(currentUser)
+            ?? throw new ForbiddenException("Solo la unidad marca desde la app que va en camino.");
+
+        var evento = await eventos.GetByIdAsync(request.EventoId, cancellationToken)
+            ?? throw new NotFoundException("El evento", request.EventoId);
+        EventoAcceso.AsegurarParticipa(evento, currentUser);
+        if (!evento.IsActive) throw new ConflictException("El evento está anulado.");
+
+        if (evento.MarcarEnCamino(unidadId, timeProvider.GetUtcNow().UtcDateTime))
+            await uow.SaveChangesAsync(cancellationToken);
+        return Unit.Value;
+    }
+}
+
 // Command (app): la unidad de apoyo terminó su parte (p. ej. la ambulancia trasladó al paciente) y queda
 // libre. Se admite con el evento completado: la ambulancia puede terminar después que la principal.
 public record RetirarApoyoCommand(int EventoId) : IRequest;

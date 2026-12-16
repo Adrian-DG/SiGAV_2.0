@@ -35,6 +35,10 @@ public class SiGAVContext(DbContextOptions<SiGAVContext> options) : IdentityDbCo
         {
             return await SaveChangesAsync(cancellationToken);
         }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConcurrencyException("Otro usuario modificó el registro al mismo tiempo. Actualice y vuelva a intentar.", ex);
+        }
         catch (DbUpdateException ex) when (DatabaseErrors.IsUniqueViolation(ex))
         {
             throw new DuplicateKeyException("El registro ya existe (se intentó guardar un valor duplicado).", ex);

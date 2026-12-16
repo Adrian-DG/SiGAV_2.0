@@ -162,16 +162,25 @@ public class ReasignarEventoCommandHandler(
             throw new ConflictException("El evento ya fue completado: no se puede reasignar.");
 
         var ahoraUtc = timeProvider.GetUtcNow().UtcDateTime;
-        var agenteId = await ElegirAgenteAsync(evento, request, ahoraUtc, cancellationToken);
+        // La unidad se lee antes que la disponibilidad: su versión de asignación es la que se compara al guardar
         var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
             ?? throw new NotFoundException("La unidad", request.UnidadId);
+        var agenteId = await ElegirAgenteAsync(evento, request, ahoraUtc, cancellationToken);
 
         var anterior = evento.UnidadPrincipal.UnidadId;
         evento.CambiarUnidadPrincipal(unidad, agenteId, ahoraUtc, traspaso: false, request.Motivo);
         // La nueva responsable debe confirmar que vio la reasignación (aunque antes fuera apoyo del evento)
         evento.EsperarAcuse(unidad.Id, ahoraUtc);
+        unidad.RegistrarAsignacion();
 
-        await uow.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await uow.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrencyException)
+        {
+            throw new ConflictException($"La unidad {unidad.Ficha} acaba de recibir otro evento o este evento cambió. Actualice y vuelva a intentar.");
+        }
 
         var notificada = await AvisosEvento.NotificarCambioUnidadAsync(
             conexiones, notificador, evento, anterior, unidad.Ficha, agenteId, ahoraUtc,

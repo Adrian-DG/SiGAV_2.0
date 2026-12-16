@@ -56,6 +56,16 @@ public class Unidad : BaseEntityMetadata, IAuditableMetadata
         => SesionMovilAgenteId is { } dueno && dueno != agenteId
            && SesionMovilIniciadaUtc is { } iniciada && ahoraUtc - iniciada < VigenciaReservaSesion;
 
+    /// <summary>
+    /// Cambia cada vez que la unidad recibe un evento (asignación, reasignación o apoyo). Es el token de
+    /// concurrencia que impide que dos operadores le asignen a la vez el mismo agente libre: la disponibilidad
+    /// se calcula leyendo eventos y el segundo guardado falla porque la versión ya cambió.
+    /// </summary>
+    public Guid VersionAsignacion { get; private set; } = Guid.NewGuid();
+
+    /// <summary>Marca que la unidad recibió un evento (ver <see cref="VersionAsignacion"/>).</summary>
+    public void RegistrarAsignacion() => VersionAsignacion = Guid.NewGuid();
+
     public DateTime CreatedAt { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public int CreatedBy { get; set; }

@@ -1,10 +1,13 @@
 using Application.Contracts;
+using Application.Contracts.Notificaciones;
 using Application.Exceptions;
 using Domain.Entities.Operaciones;
+using Domain.Enums;
 using Domain.Repositories;
 using Domain.ValueObjects;
 using FluentValidation;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 
 namespace Application.Features.Operaciones.Posiciones;
 
@@ -13,6 +16,8 @@ namespace Application.Features.Operaciones.Posiciones;
 /// La unidad y el agente salen del token, nunca del cuerpo. <see cref="AgentesOcupados"/>: agentes de la
 /// sesión (el agente o su componente) que atienden un evento que la app aún tiene en el dispositivo;
 /// null en versiones de la app que no lo envían.
+/// La respuesta lleva los avisos de la central que la unidad aún no confirmó: la app los muestra desde la
+/// tarea de ubicación en segundo plano, cuando SignalR no está conectado (app cerrada o pantalla bloqueada).
 /// </summary>
 public record ReportarPosicionCommand(
     decimal Latitud,
@@ -21,7 +26,7 @@ public record ReportarPosicionCommand(
     double? Rumbo,
     double? VelocidadKmh,
     DateTime FechaHoraGpsUtc,
-    IReadOnlyList<int>? AgentesOcupados = null) : IRequest<Unit>;
+    IReadOnlyList<int>? AgentesOcupados = null) : IRequest<ReportarPosicionResult>;
 
 // Validator
 public class ReportarPosicionCommandValidator : AbstractValidator<ReportarPosicionCommand>
@@ -49,10 +54,11 @@ public class ReportarPosicionCommandHandler(
     ICurrentUserService currentUser,
     IUnidadRepository unidades,
     IUnidadPosicionRepository posiciones,
+    IReadDbContext db,
     IUnitOfWork uow,
-    TimeProvider timeProvider) : IRequestHandler<ReportarPosicionCommand, Unit>
+    TimeProvider timeProvider) : IRequestHandler<ReportarPosicionCommand, ReportarPosicionResult>
 {
-    public async Task<Unit> Handle(ReportarPosicionCommand request, CancellationToken cancellationToken)
+    public async Task<ReportarPosicionResult> Handle(ReportarPosicionCommand request, CancellationToken cancellationToken)
     {
         var unidadId = currentUser.UnidadId ?? throw new ForbiddenException("La sesión no tiene una unidad asociada.");
         var agenteId = currentUser.AgenteId ?? throw new ForbiddenException("La sesión no tiene un agente asociado.");
@@ -96,7 +102,9 @@ public class ReportarPosicionCommandHandler(
             // Una sola sesión por unidad: el agente que la tomó primero la conserva mientras siga enviando
             if (posicion.OcupadaPorOtroAgente(agenteId, ahoraUtc))
                 throw new ConflictException($"La unidad {unidad.Ficha} está siendo operada por otro agente.");
-            if (!posicion.Registrar(agenteId, componenteId, lectura, ocupacion, ahoraUtc)) return Unit.Value;
+            // Lectura muy seguida: no se guarda, pero los avisos pendientes se informan igual
+            if (!posicion.Registrar(agenteId, componenteId, lectura, ocupacion, ahoraUtc))
+                return new ReportarPosicionResult(await AvisosPendientesAsync(unidadId, cancellationToken));
         }
 
         try
@@ -108,6 +116,50 @@ public class ReportarPosicionCommandHandler(
             // Primer envío de la unidad llegando dos veces a la vez: el otro ya la registró
         }
 
-        return Unit.Value;
+        return new ReportarPosicionResult(await AvisosPendientesAsync(unidadId, cancellationToken));
+    }
+
+    /// <summary>
+    /// Eventos que la central le asignó, reasignó o designó como apoyo a la unidad y que su app aún no
+    /// confirmó haber visto (ni marcó «Llegué»), con el mismo texto que la notificación original.
+    /// </summary>
+    private async Task<IReadOnlyList<AvisoPendienteViewModel>> AvisosPendientesAsync(int unidadId, CancellationToken cancellationToken)
+    {
+        var pendientes = await db.EventoUnidades
+            .Where(u => u.UnidadId == unidadId && u.AvisadaUtc != null && u.RecibidoUtc == null && u.RetiradaUtc == null
+                && u.Evento!.IsActive && u.Evento.Estado != EstadoEventoEnum.Completado)
+            .OrderBy(u => u.AvisadaUtc)
+            .Select(u => new { u.EventoId, u.Rol, AvisadaUtc = u.AvisadaUtc!.Value, u.Evento!.Direccion })
+            .ToListAsync(cancellationToken);
+        if (pendientes.Count == 0) return [];
+
+        var ids = pendientes.Select(p => p.EventoId).ToList();
+        var tipos = (await db.EventoTiposEvento
+                .Where(t => ids.Contains(t.EventoId))
+                .Select(t => new { t.EventoId, t.TipoEvento!.Nombre })
+                .ToListAsync(cancellationToken))
+            .ToLookup(t => t.EventoId, t => t.Nombre);
+
+        return pendientes
+            .Select(p =>
+            {
+                var mensaje = string.Join(", ", tipos[p.EventoId].Distinct().Order())
+                    + (p.Direccion is { } direccion ? $" · {direccion}" : string.Empty);
+                return p.Rol == RolUnidadEventoEnum.Principal
+                    ? new AvisoPendienteViewModel(p.EventoId, TiposNotificacion.EventoAsignado, $"Evento asignado No. {p.EventoId}", mensaje, p.AvisadaUtc)
+                    : new AvisoPendienteViewModel(p.EventoId, TiposNotificacion.ApoyoSolicitado, $"Apoyo solicitado · evento No. {p.EventoId}", mensaje, p.AvisadaUtc);
+            })
+            .ToList();
     }
 }
+
+// Response
+/// <summary>
+/// Aviso de la central sin acuse. <see cref="Tipo"/>: como en la notificación de SignalR
+/// (<see cref="TiposNotificacion"/>); <see cref="FechaHoraAvisadaUtc"/>: cuándo se avisó a la unidad (con
+/// el id del evento identifica el aviso, para no repetirlo en la app).
+/// </summary>
+public record AvisoPendienteViewModel(int EventoId, string Tipo, string Titulo, string Mensaje, DateTime FechaHoraAvisadaUtc);
+
+/// <summary><see cref="AvisosPendientes"/>: eventos que la unidad aún no confirmó haber visto.</summary>
+public record ReportarPosicionResult(IReadOnlyList<AvisoPendienteViewModel> AvisosPendientes);

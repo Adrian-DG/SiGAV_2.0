@@ -36,7 +36,9 @@ public record EventoAsignadoViewModel(
     PrioridadEventoEnum Prioridad = PrioridadEventoEnum.Normal,
     IReadOnlyList<ApoyoEnEventoViewModel>? Apoyos = null,
     /// <summary>La central espera que la unidad confirme que vio el aviso (PATCH /eventos/{id}/recibido).</summary>
-    bool AcusePendiente = false);
+    bool AcusePendiente = false,
+    /// <summary>Cuándo la unidad marcó que va en camino (PATCH /eventos/{id}/en-camino); null = aún no.</summary>
+    DateTime? FechaHoraEnCamino = null);
 
 /// <summary>
 /// Unidad de apoyo del evento que no se ha retirado (para la principal: a quién esperar y a quién entregar el
@@ -87,6 +89,7 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                 u.SolicitadoUtc,
                 u.LlegadaUtc,
                 AcusePendiente = u.AvisadaUtc != null && u.RecibidoUtc == null,
+                u.EnCaminoUtc,
                 EsAmbulancia = u.NivelDenominacion != null && u.NivelDenominacion.EsAmbulancia,
                 EsGrua = u.NivelDenominacion != null && u.NivelDenominacion.EsGrua,
                 Pendientes = u.Evento.SolicitudesApoyo.Where(s => s.AtendidaUtc == null).Select(s => s.Tipo).ToList(),
@@ -119,7 +122,8 @@ public class GetEventosAsignadosQueryHandler(IReadDbContext db, ICurrentUserServ
                 f.Prioridad,
                 f.Apoyos.Select(a => new ApoyoEnEventoViewModel(
                     a.UnidadId, a.Ficha, a.EsAmbulancia ? TipoApoyoEnum.Ambulancia : a.EsGrua ? TipoApoyoEnum.Grua : null, a.Llego)).ToList(),
-                f.AcusePendiente))
+                f.AcusePendiente,
+                f.EnCaminoUtc))
             .ToList();
     }
 }

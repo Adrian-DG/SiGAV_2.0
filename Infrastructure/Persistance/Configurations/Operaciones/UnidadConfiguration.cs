@@ -14,6 +14,7 @@ internal sealed class UnidadConfiguration : IEntityTypeConfiguration<Unidad>
         builder.Property(u => u.Ficha).HasMaxLength(Unidad.FichaMaxLength);
         builder.Property(u => u.Placa).HasMaxLength(Unidad.PlacaMaxLength);
         builder.HasIndex(u => u.Ficha).IsUnique();
+        builder.Property(u => u.VersionAsignacion).IsConcurrencyToken();
         builder.HasIndex(u => u.DenominacionId);
 
         builder.HasOne(u => u.Denominacion)

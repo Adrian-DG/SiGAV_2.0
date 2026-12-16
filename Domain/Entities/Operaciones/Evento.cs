@@ -194,6 +194,30 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
         return RegistrarRecibido(participacion, ahoraUtc);
     }
 
+    /// <summary>
+    /// La unidad sale hacia el lugar: la principal de un evento pendiente o un apoyo solicitado que aún no
+    /// llega. Cuenta también como acuse del aviso. Devuelve false si ya estaba en camino (idempotente).
+    /// </summary>
+    public bool MarcarEnCamino(int unidadId, DateTime ahoraUtc)
+    {
+        AsegurarActivo();
+        if (Estado == EstadoEventoEnum.Completado)
+            throw new DomainException("El evento ya fue completado.");
+        var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId && u.RetiradaUtc is null)
+            ?? throw new DomainException("La unidad no participa en este evento.");
+
+        var porLlegar = participacion.Rol == RolUnidadEventoEnum.ApoyoSolicitado
+            || (participacion.Rol == RolUnidadEventoEnum.Principal && Estado == EstadoEventoEnum.Pendiente);
+        if (!porLlegar) throw new DomainException("La unidad ya está en el lugar.");
+
+        if (!participacion.MarcarEnCamino(ahoraUtc)) return false;
+        // Salir implica que vio el aviso, aunque la app no lo haya confirmado antes
+        RegistrarRecibido(participacion, ahoraUtc);
+        AgregarHistorial(AccionHistorialEventoEnum.EnCamino, participacion.EnCaminoUtc, unidadId,
+            datos: new { avisadaUtc = participacion.AvisadaUtc });
+        return true;
+    }
+
     private bool RegistrarRecibido(EventoUnidadInfo participacion, DateTime ahoraUtc)
     {
         if (!participacion.ConfirmarRecibido(ahoraUtc)) return false;

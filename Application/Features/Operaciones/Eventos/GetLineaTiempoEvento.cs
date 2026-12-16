@@ -127,7 +127,7 @@ public static class LineaTiempoEvento
     [
         AccionHistorialEventoEnum.EstadoCambiado, AccionHistorialEventoEnum.PrioridadCambiada, AccionHistorialEventoEnum.Reasignado,
         AccionHistorialEventoEnum.Traspasado, AccionHistorialEventoEnum.ServicioGrua, AccionHistorialEventoEnum.Correccion,
-        AccionHistorialEventoEnum.Anulado, AccionHistorialEventoEnum.Recibido
+        AccionHistorialEventoEnum.Anulado, AccionHistorialEventoEnum.Recibido, AccionHistorialEventoEnum.EnCamino
     ];
 
     public static LineaTiempoEventoViewModel Armar(
@@ -241,6 +241,10 @@ public static class LineaTiempoEvento
                 case AccionHistorialEventoEnum.Recibido:
                     // Detalle: separa el tiempo en enterarse del tiempo en llegar, sin cortar los tramos principales
                     Hito("recibido", h.FechaUtc, "Aviso visto por la unidad", h.Detalle, h.UnidadFicha, menor: true);
+                    break;
+                case AccionHistorialEventoEnum.EnCamino:
+                    // Separa el tiempo en salir del tiempo de traslado
+                    Hito("enCamino", h.FechaUtc, "Unidad en camino", h.Detalle, h.UnidadFicha, menor: true);
                     break;
             }
         }

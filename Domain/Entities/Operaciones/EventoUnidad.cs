@@ -57,6 +57,12 @@ public class EventoUnidadInfo
     /// </summary>
     public DateTime? RecibidoUtc { get; private set; }
 
+    /// <summary>
+    /// Cuándo la unidad avisó desde la app que va en camino al lugar (UTC). Con <see cref="AvisadaUtc"/> y la
+    /// llegada, la central separa el tiempo en salir del tiempo de traslado. Null: aún no sale (o no lo marcó).
+    /// </summary>
+    public DateTime? EnCaminoUtc { get; private set; }
+
     /// <summary>La central espera que la unidad confirme que vio el evento.</summary>
     public bool AcusePendiente => AvisadaUtc is not null && RecibidoUtc is null;
 
@@ -149,6 +155,20 @@ public class EventoUnidadInfo
     {
         AvisadaUtc = ahoraUtc;
         RecibidoUtc = null;
+        // Un aviso nuevo es un traslado nuevo
+        EnCaminoUtc = null;
+    }
+
+    /// <summary>
+    /// La unidad sale hacia el lugar. Devuelve false si ya lo había marcado (repetirlo no cambia la hora).
+    /// Con relojes desfasados, nunca queda antes del aviso.
+    /// </summary>
+    internal bool MarcarEnCamino(DateTime ahoraUtc)
+    {
+        if (EnCaminoUtc is not null) return false;
+
+        EnCaminoUtc = AvisadaUtc is { } avisada && ahoraUtc < avisada ? avisada : ahoraUtc;
+        return true;
     }
 
     /// <summary>

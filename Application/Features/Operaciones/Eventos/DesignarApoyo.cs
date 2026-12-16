@@ -119,6 +119,10 @@ public class DesignarApoyoCommandHandler(
         if (!EventoAcceso.EsWeb(currentUser))
             throw new ForbiddenException("El apoyo se designa desde el front desk: desde la app, solicítelo con POST /eventos/{id}/solicitud-apoyo.");
 
+        // La unidad se lee antes que la disponibilidad: su versión de asignación es la que se compara al guardar
+        var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
+            ?? throw new NotFoundException("La unidad", request.UnidadId);
+
         var disponibilidad = (await DisponibilidadUnidades.CalcularAsync(db, conexiones, ahoraUtc, request.UnidadId, cancellationToken))
             .FirstOrDefault()
             ?? throw new ConflictException("La unidad no tiene una sesión abierta en la app: no puede recibir la solicitud.");
@@ -147,13 +151,18 @@ public class DesignarApoyoCommandHandler(
                 ?? throw new ConflictException($"La {nombre} {disponibilidad.Ficha} no está disponible: su personal atiende otro evento.");
         }
 
-        var unidad = await unidades.GetConDenominacionAsync(request.UnidadId, cancellationToken)
-            ?? throw new NotFoundException("La unidad", request.UnidadId);
-
         evento.AgregarUnidadApoyo(unidad, agente.AgenteId, ahoraUtc, yaLlego: false, tipo);
         // El apoyo designado debe confirmar desde la app que vio el aviso (o marcar «Llegué»)
         evento.EsperarAcuse(unidad.Id, ahoraUtc);
-        await uow.SaveChangesAsync(cancellationToken);
+        unidad.RegistrarAsignacion();
+        try
+        {
+            await uow.SaveChangesAsync(cancellationToken);
+        }
+        catch (ConcurrencyException)
+        {
+            throw new ConflictException($"La {nombre} {unidad.Ficha} acaba de recibir otro evento. Actualice la lista y vuelva a intentar.");
+        }
 
         var tipos = await db.EventoTiposEvento
             .Where(t => t.EventoId == evento.Id)

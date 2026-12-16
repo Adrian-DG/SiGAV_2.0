@@ -34,7 +34,9 @@ public record EventoListItemViewModel(
     /// Evento abierto cuya unidad principal aún no confirma que vio el aviso de la central: desde cuándo se le
     /// avisó (UTC). Null si ya lo vio o no tenía que confirmarlo.
     /// </summary>
-    DateTime? SinAcuseDesde = null);
+    DateTime? SinAcuseDesde = null,
+    /// <summary>Evento pendiente cuya unidad principal avisó que va en camino: desde cuándo (UTC).</summary>
+    DateTime? EnCaminoDesde = null);
 
 public record EventoDetalleViewModel(
     int Id,
@@ -92,7 +94,9 @@ public record EventoUnidadViewModel(
     /// <summary>Cuándo la central le avisó (asignación, reasignación o apoyo designado); null si no tenía que confirmar.</summary>
     DateTime? FechaHoraAvisada = null,
     /// <summary>Cuándo la unidad confirmó desde la app que vio el aviso; null = aún no.</summary>
-    DateTime? FechaHoraRecibido = null);
+    DateTime? FechaHoraRecibido = null,
+    /// <summary>Cuándo la unidad avisó que salía hacia el lugar; null = no lo marcó.</summary>
+    DateTime? FechaHoraEnCamino = null);
 
 public record EventoCiudadanoViewModel(
     int Id,

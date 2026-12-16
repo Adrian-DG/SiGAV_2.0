@@ -40,5 +40,8 @@ public enum AccionHistorialEventoEnum
     Anulado = 18,
 
     /// <summary>La unidad confirmó desde la app que vio el aviso de la central (asignación, reasignación o apoyo).</summary>
-    Recibido = 19
+    Recibido = 19,
+
+    /// <summary>La unidad avisó desde la app que va en camino al lugar.</summary>
+    EnCamino = 20
 }

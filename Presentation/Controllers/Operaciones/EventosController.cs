@@ -176,6 +176,18 @@ public class EventosController(IMediator mediator) : GenericController(mediator)
         return NoContent();
     }
 
+    /// <summary>
+    /// App: la unidad sale hacia el lugar (principal de un evento pendiente o apoyo solicitado). Cuenta como acuse.
+    /// Idempotente: repetirlo no cambia la hora. 409 si la unidad ya está en el lugar.
+    /// </summary>
+    [Authorize(Policy = SesionPolicies.Movil)]
+    [HttpPatch("{id:int}/en-camino")]
+    public async Task<IActionResult> MarcarEnCamino([FromRoute] int id, CancellationToken cancellationToken)
+    {
+        await Mediator.Send(new MarcarEnCaminoEventoCommand(id), cancellationToken);
+        return NoContent();
+    }
+
     /// <summary>La unidad de apoyo solicitada llegó al lugar (solo app; el estado del evento no cambia).</summary>
     [Authorize(Policy = SesionPolicies.Movil)]
     [HttpPatch("{id:int}/llegada-apoyo")]

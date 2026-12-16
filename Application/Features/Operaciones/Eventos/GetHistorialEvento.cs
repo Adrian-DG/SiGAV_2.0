@@ -93,7 +93,8 @@ public static class HistorialEvento
             AccionHistorialEventoEnum.Reasignado, AccionHistorialEventoEnum.Traspasado, AccionHistorialEventoEnum.AgenteCambiado,
             AccionHistorialEventoEnum.ApoyoSolicitado, AccionHistorialEventoEnum.ApoyoDesignado, AccionHistorialEventoEnum.ApoyoAgregado,
             AccionHistorialEventoEnum.ApoyoLlego, AccionHistorialEventoEnum.ApoyoRetirado, AccionHistorialEventoEnum.ServicioGrua,
-            AccionHistorialEventoEnum.Recibido
+            AccionHistorialEventoEnum.Recibido,
+            AccionHistorialEventoEnum.EnCamino
         ],
         _ => null
     };
@@ -201,6 +202,8 @@ public static class HistorialEvento
                 return ("Evento anulado", null);
             case AccionHistorialEventoEnum.Recibido:
                 return ("La unidad vio el aviso", MinutosDesdeAviso(h, d));
+            case AccionHistorialEventoEnum.EnCamino:
+                return ("La unidad va en camino", MinutosDesdeAviso(h, d));
             default:
                 return (h.Accion.ToString(), null);
         }
