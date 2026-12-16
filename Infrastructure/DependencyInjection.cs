@@ -1,6 +1,8 @@
 using Infrastructure.Persistance.Calidad;
 using Application.Contracts;
+using Application.Contracts.Geografia;
 using Infrastructure.Almacenamiento;
+using Infrastructure.Geografia;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -53,6 +55,8 @@ public static class DependencyInjection
         services.AddJwtAuthentication(configuration);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<IJwtBearerHelper, JwtBearerHelper>();
+        // Límites municipales en memoria (se cargan al primer uso)
+        services.AddSingleton<ILocalizadorMunicipios, LocalizadorMunicipios>();
         services.AddScoped<IAuthRepository, AuthRepository>();
         services.AddScoped<IUsuariosRepository, UsuariosRepository>();
 

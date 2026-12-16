@@ -29,5 +29,7 @@
     <ItemGroup>
       <!-- Logo del encabezado del formulario de asistencia (ReporteAsistenciaPdf) -->
       <EmbeddedResource Include="Reportes\Recursos\mopc-logo.png" LogicalName="Reportes.mopc-logo.png" />
+      <!-- Límites de los municipios (COD-AB de OCHA/ONE, CC BY-IGO) para ubicar el municipio de un evento (LocalizadorMunicipios) -->
+      <EmbeddedResource Include="Geografia\Recursos\municipios-rd.json" LogicalName="Geografia.municipios-rd.json" />
     </ItemGroup>
 </Project>

@@ -39,6 +39,16 @@ public class CatalogosController(IMediator mediator) : GenericController(mediato
     public Task<IActionResult> Municipios([FromRoute] int provinciaId, CancellationToken cancellationToken)
         => Listar(new GetCatalogoQuery(CatalogoEnum.Municipios, ProvinciaId: provinciaId), cancellationToken);
 
+    /// <summary>
+    /// Municipio del catálogo en que cae la coordenada, según los límites oficiales (sin servicios externos).
+    /// 204 si está fuera del país o el catálogo no tiene ese municipio.
+    /// </summary>
+    [HttpGet("municipios/ubicacion")]
+    public async Task<IActionResult> MunicipioPorUbicacion([FromQuery] decimal latitud, [FromQuery] decimal longitud, CancellationToken cancellationToken)
+        => await Mediator.Send(new GetMunicipioPorUbicacionQuery(latitud, longitud), cancellationToken) is { } municipio
+            ? Ok(municipio)
+            : NoContent();
+
     [HttpGet("tipos-vehiculo")]
     public Task<IActionResult> TiposVehiculo(CancellationToken cancellationToken)
         => Listar(new GetCatalogoQuery(CatalogoEnum.TiposVehiculo), cancellationToken);
