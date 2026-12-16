@@ -112,7 +112,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                         u.Denominacion!.Nombre,
                         u.Agente!.Institucion == InstitucionEnum.ARD ? u.Agente.Rango!.NombreArmada : u.Agente.Rango!.Nombre,
                         u.Agente.Nombre,
-                        u.Agente.Apellido))
+                        u.Agente.Apellido,
+                        u.RecibidoUtc == null ? u.AvisadaUtc : null))
                     .FirstOrDefault(),
                 // Principal: el primer conductor (en un choque, el del primer vehículo); si no hay, la primera persona
                 e.Ciudadanos
@@ -149,7 +150,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
                 f.Principal?.AgenteId,
                 f.Estado != EstadoEventoEnum.Completado && f.ApoyosPendientes.Count > 0,
                 f.Estado != EstadoEventoEnum.Completado ? f.ApoyosPendientes.Distinct().Order().ToList() : [],
-                f.Prioridad))
+                f.Prioridad,
+                f.Estado != EstadoEventoEnum.Completado ? f.Principal?.SinAcuseDesde : null))
             .ToList();
 
         return new PagedResult<EventoListItemViewModel>(items, pagina.Page, pagina.Size, pagina.TotalCount);
@@ -179,7 +181,8 @@ public class GetEventosQueryHandler(IReadDbContext db, ICurrentUserService curre
         string Denominacion,
         string? AgenteRango,
         string AgenteNombre,
-        string AgenteApellido);
+        string AgenteApellido,
+        DateTime? SinAcuseDesde);
     private sealed record FilaEvento(
         int Id,
         EstadoEventoEnum Estado,
@@ -305,7 +308,9 @@ public class GetEventoQueryHandler(IReadDbContext db, ICurrentUserService curren
                     u.Agente is { } a ? $"{a.GetRango}, {a.NombreCompleto}, {a.SiglasInstitucion}" : string.Empty,
                     u.SolicitadoUtc,
                     u.LlegadaUtc,
-                    u.RetiradaUtc))
+                    u.RetiradaUtc,
+                    u.AvisadaUtc,
+                    u.RecibidoUtc))
                 .ToList(),
             evento.Vehiculos
                 .OrderBy(v => v.Id)

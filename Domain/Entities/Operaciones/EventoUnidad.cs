@@ -45,6 +45,21 @@ public class EventoUnidadInfo
     /// </summary>
     public DateTime? RetiradaUtc { get; private set; }
 
+    /// <summary>
+    /// Cuándo la central le avisó a la unidad que debe atender el evento (asignación, reasignación o apoyo
+    /// designado) y espera su acuse. Null: la unidad no necesita confirmar (p. ej. ella registró el evento).
+    /// </summary>
+    public DateTime? AvisadaUtc { get; private set; }
+
+    /// <summary>
+    /// Cuándo la unidad confirmó desde la app que vio el aviso de <see cref="AvisadaUtc"/>. Con él, la central
+    /// distingue una unidad que va en camino de una que no se enteró.
+    /// </summary>
+    public DateTime? RecibidoUtc { get; private set; }
+
+    /// <summary>La central espera que la unidad confirme que vio el evento.</summary>
+    public bool AcusePendiente => AvisadaUtc is not null && RecibidoUtc is null;
+
     // Requerido por EF Core
     private EventoUnidadInfo() { }
 
@@ -127,6 +142,25 @@ public class EventoUnidadInfo
         LlegadaUtc ??= llegadaEventoUtc;
         var desde = LlegadaUtc ?? SolicitadoUtc;
         RetiradaUtc = desde is { } d && ahoraUtc < d ? d : ahoraUtc;
+    }
+
+    /// <summary>La central avisó a la unidad en <paramref name="ahoraUtc"/>: el acuse anterior deja de valer.</summary>
+    internal void EsperarAcuse(DateTime ahoraUtc)
+    {
+        AvisadaUtc = ahoraUtc;
+        RecibidoUtc = null;
+    }
+
+    /// <summary>
+    /// La unidad vio el aviso. Devuelve false si no había acuse pendiente (repetirlo no cambia la hora).
+    /// Con relojes desfasados, el acuse nunca queda antes del aviso.
+    /// </summary>
+    internal bool ConfirmarRecibido(DateTime ahoraUtc)
+    {
+        if (AvisadaUtc is not { } avisada || RecibidoUtc is not null) return false;
+
+        RecibidoUtc = ahoraUtc < avisada ? avisada : ahoraUtc;
+        return true;
     }
 
     internal void CambiarAgente(int agenteId)

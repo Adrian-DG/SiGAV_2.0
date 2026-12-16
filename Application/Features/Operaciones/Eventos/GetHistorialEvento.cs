@@ -92,7 +92,8 @@ public static class HistorialEvento
         [
             AccionHistorialEventoEnum.Reasignado, AccionHistorialEventoEnum.Traspasado, AccionHistorialEventoEnum.AgenteCambiado,
             AccionHistorialEventoEnum.ApoyoSolicitado, AccionHistorialEventoEnum.ApoyoDesignado, AccionHistorialEventoEnum.ApoyoAgregado,
-            AccionHistorialEventoEnum.ApoyoLlego, AccionHistorialEventoEnum.ApoyoRetirado, AccionHistorialEventoEnum.ServicioGrua
+            AccionHistorialEventoEnum.ApoyoLlego, AccionHistorialEventoEnum.ApoyoRetirado, AccionHistorialEventoEnum.ServicioGrua,
+            AccionHistorialEventoEnum.Recibido
         ],
         _ => null
     };
@@ -198,6 +199,8 @@ public static class HistorialEvento
                 return ("Completado", Entero(d, "tipoCierreId") is { } tc ? nombres.TiposCierre.GetValueOrDefault(tc) : null);
             case AccionHistorialEventoEnum.Anulado:
                 return ("Evento anulado", null);
+            case AccionHistorialEventoEnum.Recibido:
+                return ("La unidad vio el aviso", MinutosDesdeAviso(h, d));
             default:
                 return (h.Accion.ToString(), null);
         }
@@ -228,6 +231,14 @@ public static class HistorialEvento
             using var vacio = JsonDocument.Parse("{}");
             return vacio.RootElement.Clone();
         }
+    }
+
+    /// <summary>Cuánto tardó la unidad en ver el aviso de la central (datos.avisadaUtc del acuse).</summary>
+    internal static string? MinutosDesdeAviso(EventoHistorial h, JsonElement d)
+    {
+        if (Propiedad(d, "avisadaUtc") is not { ValueKind: JsonValueKind.String } v || !v.TryGetDateTime(out var avisada)) return null;
+        var minutos = (int)Math.Round(Math.Max(0, (h.FechaUtc - avisada.ToUniversalTime()).TotalMinutes));
+        return minutos < 1 ? "Al momento del aviso" : $"{minutos} min después del aviso";
     }
 
     private static JsonElement? Propiedad(JsonElement d, string nombre)

@@ -166,7 +166,40 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             throw new DomainException("La llegada no puede ser anterior al reporte.");
 
         FechaHoraLlegadaUtc = llegada;
+        // Llegar al lugar implica que vio el aviso, aunque la app no lo haya confirmado antes
+        RegistrarRecibido(UnidadPrincipal, ahoraUtc);
         CambiarEstado(EstadoEventoEnum.EnCurso, llegada, UnidadPrincipal.UnidadId);
+    }
+
+    /// <summary>
+    /// La central avisó a la unidad que debe atender el evento (asignación, reasignación o apoyo designado) y
+    /// espera que confirme desde la app que lo vio (<see cref="ConfirmarRecibido"/>).
+    /// </summary>
+    public void EsperarAcuse(int unidadId, DateTime ahoraUtc)
+    {
+        AsegurarActivo();
+        var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId && u.RetiradaUtc is null)
+            ?? throw new DomainException("La unidad no participa en este evento.");
+        participacion.EsperarAcuse(ahoraUtc);
+    }
+
+    /// <summary>
+    /// La unidad confirma desde la app que vio el aviso de la central. Devuelve false si no había acuse pendiente
+    /// (ya lo confirmó o no se le pidió): repetirlo no cambia nada ni deja otra línea en el historial.
+    /// </summary>
+    public bool ConfirmarRecibido(int unidadId, DateTime ahoraUtc)
+    {
+        var participacion = _unidades.FirstOrDefault(u => u.UnidadId == unidadId)
+            ?? throw new DomainException("La unidad no participa en este evento.");
+        return RegistrarRecibido(participacion, ahoraUtc);
+    }
+
+    private bool RegistrarRecibido(EventoUnidadInfo participacion, DateTime ahoraUtc)
+    {
+        if (!participacion.ConfirmarRecibido(ahoraUtc)) return false;
+        AgregarHistorial(AccionHistorialEventoEnum.Recibido, participacion.RecibidoUtc, participacion.UnidadId,
+            datos: new { avisadaUtc = participacion.AvisadaUtc });
+        return true;
     }
 
     /// <summary>
@@ -532,6 +565,7 @@ public class Evento : BaseEntityMetadata, IAuditableMetadata
             ?? throw new DomainException("La unidad no tiene un apoyo solicitado en este evento.");
 
         participacion.ConfirmarLlegada(llegadaUtc);
+        RegistrarRecibido(participacion, llegadaUtc);
         AgregarHistorial(AccionHistorialEventoEnum.ApoyoLlego, participacion.LlegadaUtc, unidadId);
 
         if (Estado == EstadoEventoEnum.EnEsperaApoyo && !HayApoyoEnCamino)

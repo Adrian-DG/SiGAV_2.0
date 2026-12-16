@@ -151,6 +151,8 @@ public class DesignarApoyoCommandHandler(
             ?? throw new NotFoundException("La unidad", request.UnidadId);
 
         evento.AgregarUnidadApoyo(unidad, agente.AgenteId, ahoraUtc, yaLlego: false, tipo);
+        // El apoyo designado debe confirmar desde la app que vio el aviso (o marcar «Llegué»)
+        evento.EsperarAcuse(unidad.Id, ahoraUtc);
         await uow.SaveChangesAsync(cancellationToken);
 
         var tipos = await db.EventoTiposEvento

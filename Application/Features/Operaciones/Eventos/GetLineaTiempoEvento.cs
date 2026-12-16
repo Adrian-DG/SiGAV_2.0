@@ -127,7 +127,7 @@ public static class LineaTiempoEvento
     [
         AccionHistorialEventoEnum.EstadoCambiado, AccionHistorialEventoEnum.PrioridadCambiada, AccionHistorialEventoEnum.Reasignado,
         AccionHistorialEventoEnum.Traspasado, AccionHistorialEventoEnum.ServicioGrua, AccionHistorialEventoEnum.Correccion,
-        AccionHistorialEventoEnum.Anulado
+        AccionHistorialEventoEnum.Anulado, AccionHistorialEventoEnum.Recibido
     ];
 
     public static LineaTiempoEventoViewModel Armar(
@@ -237,6 +237,10 @@ public static class LineaTiempoEvento
                     break;
                 case AccionHistorialEventoEnum.Anulado:
                     Hito("anulado", h.FechaUtc, "Anulado", h.Motivo);
+                    break;
+                case AccionHistorialEventoEnum.Recibido:
+                    // Detalle: separa el tiempo en enterarse del tiempo en llegar, sin cortar los tramos principales
+                    Hito("recibido", h.FechaUtc, "Aviso visto por la unidad", h.Detalle, h.UnidadFicha, menor: true);
                     break;
             }
         }

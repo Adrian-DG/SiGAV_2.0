@@ -168,6 +168,8 @@ public class ReasignarEventoCommandHandler(
 
         var anterior = evento.UnidadPrincipal.UnidadId;
         evento.CambiarUnidadPrincipal(unidad, agenteId, ahoraUtc, traspaso: false, request.Motivo);
+        // La nueva responsable debe confirmar que vio la reasignación (aunque antes fuera apoyo del evento)
+        evento.EsperarAcuse(unidad.Id, ahoraUtc);
 
         await uow.SaveChangesAsync(cancellationToken);
 
